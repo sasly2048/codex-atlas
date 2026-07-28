@@ -1,23 +1,23 @@
-<h1 align="center">cc-atlas</h1>
+<h1 align="center">codex-atlas</h1>
 
 <div align="center">
   <picture>
     <source
       media="(prefers-color-scheme: dark)"
-      srcset="https://github.com/user-attachments/assets/91b1f6fd-30d2-45a1-8f02-8febad5ad5b4">
+      srcset="https://github.com/user-attachments/assets/2297ad6f-1e70-4a2d-9e9c-1aff55f20de3">
     <source
       media="(prefers-color-scheme: light)"
-      srcset="https://github.com/user-attachments/assets/c3e20f4e-e023-4602-99d4-4203522171a8">
+      srcset="https://github.com/user-attachments/assets/c1826b54-e1c0-4d6b-a7d6-ce144e38ae00">
     <img
       src="https://github.com/user-attachments/assets/91b1f6fd-30d2-45a1-8f02-8febad5ad5b4"
-      alt="cc-atlas — One CLI for tracking your Claude Code usage">
+      alt="codex-atlas — One CLI for tracking your Claude Code usage">
   </picture>
 </div>
 
 <div align="center">
 
-**cc-atlas** is a single, polished, interactive toolkit that reads your local
-**Claude Code** session transcripts and git history and turns them into
+**codex-atlas** is a single, polished, interactive toolkit that reads your local
+**Codex** session transcripts and git history and turns them into
 session stats, tool usage breakdowns, streaks, burnout signals, cost/cache
 savings, team leaderboards, and more — in one menu, against one local
 SQLite database, with nothing sent over a network.
