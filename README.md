@@ -4,13 +4,13 @@
   <picture>
     <source
       media="(prefers-color-scheme: dark)"
-      srcset="https://github.com/user-attachments/assets/2297ad6f-1e70-4a2d-9e9c-1aff55f20de3">
+      srcset="https://github.com/user-attachments/assets/9157ce6d-6d39-4072-8bc2-39b4bfef6b24">
     <source
       media="(prefers-color-scheme: light)"
-      srcset="https://github.com/user-attachments/assets/c1826b54-e1c0-4d6b-a7d6-ce144e38ae00">
+      srcset="https://github.com/user-attachments/assets/a85cd64c-5b2e-4ba1-b30d-a8d880ce4089">
     <img
       src="https://github.com/user-attachments/assets/91b1f6fd-30d2-45a1-8f02-8febad5ad5b4"
-      alt="codex-atlas — One CLI for tracking your Claude Code usage">
+      alt="codex-atlas — One CLI for tracking your Codex usage">
   </picture>
 </div>
 
@@ -34,25 +34,26 @@ SQLite database, with nothing sent over a network.
 ![Runtime](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
 </div>
+
 <div align="center">
 
   [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/sasly204800)
 
 </div>
 
-> [!TIP]
-> **Looking for the Codex version?** A dedicated **OpenAI Codex** adaptation of **cc-atlas** is also available as **[codex-atlas](https://github.com/sasly2048/codex-atlas)**. It provides the same analytics-focused experience, tailored for **Codex** transcripts and workflows while keeping the spirit of the original project.
+> [!NOTE]
+> **This repository is a Codex-only adaptation** of the original **[cc-atlas](https://github.com/sasly2048/cc-atlas)** project. It is designed specifically for **OpenAI Codex** and its transcript format. The **original project** is **[cc-atlas](https://github.com/sasly2048/cc-atlas)**, which was built for **Claude Code** and serves as the **upstream repository**.
 
 ---
 
 ## Overview
 
-Every time you use Claude Code, it writes a JSONL transcript of the session
-to `~/.claude/projects/`. cc-atlas reads that history (and, optionally, git
+Every time you use Codex, it writes a JSONL transcript of the session
+to `~/.codex/projects/`. codex-atlas reads that history (and, optionally, git
 log data from repos you point it at) and turns it into an interactive,
 terminal-native dashboard — no telemetry, no external API calls, no account.
 Everything is computed locally and stored in one SQLite database at
-`~/.cc-atlas/toolkit.sqlite3`.
+`~/.codex-atlas/toolkit.sqlite3`.
 
 It's a single, consolidated tool: one menu covering session stats, tool
 usage, streaks, burnout, git activity, cost/cache savings, and more,
@@ -68,10 +69,10 @@ mapping are in [Credits & inspiration](#credits--inspiration) and
 [AUDIT.md](./AUDIT.md).
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/a0992694-6477-45b9-83e5-0a243d4748eb"
+  <img src="https://github.com/user-attachments/assets/d5ef1506-9d6e-42db-9d8f-925edd651b04"
        alt="Screenshot 1"
        width="380" />
-  <img src="https://github.com/user-attachments/assets/4fa79a24-5bf9-4e2f-985f-053a7a0100e9"
+  <img src="https://github.com/user-attachments/assets/44650e86-62a4-49a1-9822-02604462303b"
        alt="Screenshot 2"
        width="380" />
 </p>
@@ -79,7 +80,7 @@ mapping are in [Credits & inspiration](#credits--inspiration) and
 
 ## How it works
 
-1. **`cc-atlas sync`** walks `~/.claude/projects/**/*.jsonl`, incrementally
+1. **`codex-atlas sync`** walks `~/.codex/projects/**/*.jsonl`, incrementally
    parsing any file whose mtime/size changed since the last run, and
    upserts sessions + tool calls into SQLite. It does the same for any git
    repos in `config.gitRepos` (`git log --numstat`), and for any teammates'
@@ -131,7 +132,7 @@ A handful of capabilities that go beyond a straightforward stats dashboard:
   session's tool-call stream into a scannable arrow chain
   (`Read → Edit → Bash(fail) → Bash`) instead of scrolling raw JSONL.
 - **Team activity** (`src/analytics/team.ts`, `config.team.members`) —
-  point cc-atlas at teammates' own `~/.claude/projects` directories (still
+  point codex-atlas at teammates' own `~/.codex/projects` directories (still
   read locally — no server, no new network calls) and get a per-person
   leaderboard in the same database.
 - **Anomaly detection** (`src/analytics/anomalies.ts`) — flags days/sessions
@@ -140,16 +141,16 @@ A handful of capabilities that go beyond a straightforward stats dashboard:
 - **Goals & progress** (`src/analytics/goals.ts`, `config.goals`) — set a
   weekly-hours or streak target and track ongoing progress, not just a
   last-minute "streak about to lapse" nudge.
-- **Ask** (`src/services/nlq.ts`, `cc-atlas ask "…"`) — a fixed, documented
+- **Ask** (`src/services/nlq.ts`, `codex-atlas ask "…"`) — a fixed, documented
   vocabulary of questions (hours / sessions / error rate / streak / burnout
   / top tool / cost / commits, optionally scoped to a project and a period)
   answered by pattern-matching against locally computed stats. **Not** an
   LLM integration — no network call, no API key — and it says so plainly
   when it doesn't recognize a question.
 - **Export** (`src/reports/prometheus.ts`, `src/reports/json-export.ts`,
-  `cc-atlas export`) — Prometheus text-exposition format for an existing
+  `codex-atlas export`) — Prometheus text-exposition format for an existing
   Grafana/Prometheus stack, or a JSON summary for anything else.
-- **Status** (`cc-atlas status [--json]`) — a compact one-liner
+- **Status** (`codex-atlas status [--json]`) — a compact one-liner
   (`🔥 5d · 2.3h today · 🟢 low`) meant to be shelled out to from a shell
   prompt (a starship "custom" module, a tmux `status-right` script) or a
   VS Code task/extension that runs a command and shows its output in the
@@ -170,26 +171,26 @@ A handful of capabilities that go beyond a straightforward stats dashboard:
 ## Getting started
 
 ```bash
-npm install -g cc-atlas
-cc-atlas            # interactive menu (default)
+npm install -g codex-atlas
+codex-atlas            # interactive menu (default)
 ```
 
 ```bash
-cc-atlas sync                              # ingest transcripts + configured git repos
-cc-atlas doctor                            # environment health check
-cc-atlas report week --format markdown     # non-interactive report to stdout
-cc-atlas badge                             # generate a README stats badge SVG
-cc-atlas alert                             # exit non-zero if your streak is about to lapse (cron-friendly)
-cc-atlas ask "how many hours this week"    # pattern-matched Q&A over your local stats
-cc-atlas status                            # one-line summary for a shell prompt/statusline
-cc-atlas export --format prometheus        # metrics for an existing Grafana/Prometheus stack
+codex-atlas sync                              # ingest transcripts + configured git repos
+codex-atlas doctor                            # environment health check
+codex-atlas report week --format markdown     # non-interactive report to stdout
+codex-atlas badge                             # generate a README stats badge SVG
+codex-atlas alert                             # exit non-zero if your streak is about to lapse (cron-friendly)
+codex-atlas ask "how many hours this week"    # pattern-matched Q&A over your local stats
+codex-atlas status                            # one-line summary for a shell prompt/statusline
+codex-atlas export --format prometheus        # metrics for an existing Grafana/Prometheus stack
 ```
 
 ### From source
 
 ```bash
-git clone https://github.com/sasly2048/cli-unified.git cc-atlas
-cd cc-atlas
+git clone https://github.com/sasly2048/cli-unified.git codex-atlas
+cd codex-atlas
 npm install
 
 npm run dev -- menu     # run from source via tsx, no build step needed
@@ -197,61 +198,64 @@ npm run dev -- menu     # run from source via tsx, no build step needed
 
 Other scripts: `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`.
 
-### As a Claude Code plugin
+### As a Codex plugin
 
-cc-atlas also ships as a [Claude Code plugin](https://code.claude.com/docs/en/plugins),
-so Claude can answer questions about your own usage directly in chat —
-"how many hours have I used Claude Code this week" gets answered without
+codex-atlas also ships as a [Codex plugin](https://code.codex.com/docs/en/plugins),
+so Codex can answer questions about your own usage directly in chat —
+"how many hours have I used Codex this week" gets answered without
 you leaving the conversation.
 
 ```
 /plugin marketplace add sasly2048/cli-unified
-/plugin install cc-atlas@cc-atlas-marketplace
+/plugin install codex-atlas@codex-atlas-marketplace
 /reload-plugins
 ```
 
 Or try it without installing, from a checkout:
 
 ```bash
-claude --plugin-dir /path/to/cli-unified
+codex --plugin-dir /path/to/cli-unified
 ```
 
 First use triggers a one-time setup (installs dependencies and builds
-cc-atlas into `~/.claude/plugins/data/cc-atlas/`) — give it a few seconds
+codex-atlas into `~/.codex/plugins/data/codex-atlas/`) — give it a few seconds
 on the first session after install; every session after that is instant.
 
 **What you get:**
 - A model-invocable **insights** skill — ask about hours, sessions,
   streaks, error rate, burnout, cost, or top tools in plain language and
-  Claude runs `cc-atlas sync` + `cc-atlas ask` for you, no slash command
+  Codex runs `codex-atlas sync` + `codex-atlas ask` for you, no slash command
   needed.
-- Manual commands: `/cc-atlas:sync`, `/cc-atlas:status`,
-  `/cc-atlas:report [period] [format]`, `/cc-atlas:export [prometheus|json]`,
-  and `/cc-atlas:menu` (points you to the full interactive menu, which
+- Manual commands: `/codex-atlas:sync`, `/codex-atlas:status`,
+  `/codex-atlas:report [period] [format]`, `/codex-atlas:export [prometheus|json]`,
+  and `/codex-atlas:menu` (points you to the full interactive menu, which
   needs a real terminal — see below).
-- The plugin exposes a bare `cc-atlas` command on `PATH` inside Claude
-  Code's Bash tool, backed by the same CLI described throughout this
-  README — see [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json),
+- The plugin exposes a bare `codex-atlas` command on `PATH` inside Codex's
+  Bash tool, backed by the same CLI described throughout this
+  README — see [`.codex-plugin/plugin.json`](./.codex-plugin/plugin.json),
   [`skills/`](./skills/), and [`hooks/hooks.json`](./hooks/hooks.json).
 
 The full interactive menu (Dashboard, Compare two projects, Session
 replay, Team activity, Anomalies, Goals) still needs a real TTY and isn't
-driven through the plugin — run bare `cc-atlas` in your terminal for that,
+driven through the plugin — run bare `codex-atlas` in your terminal for that,
 same as the npm install path above.
 
 ## What it reads
 
-- **Claude Code session transcripts** — `~/.claude/projects/**/*.jsonl` (or
-  a custom path set in Settings). This is the same on-disk history Claude
-  Code itself writes; cc-atlas never talks to a network API to get it.
+- **Codex session transcripts** — `~/.codex/projects/**/*.jsonl` (or
+  a custom path set in Settings). This is the same on-disk history Codex
+  itself writes; codex-atlas never talks to a network API to get it.
 - **Git history** — for repos you add in Settings, via `git log --numstat`.
 - **Teammates' transcript directories** (optional) — entries in
   `config.team.members` are read the same way, tagged separately in the
   same local database. Still entirely local.
 
+codex-atlas reads **only** `~/.codex/projects` (or a configured override) —
+it does not scan or read session data from any other coding-agent tool.
+
 ## Configuration
 
-One file, `~/.cc-atlas/config.json`, covers everything — theme, the Claude
+One file, `~/.codex-atlas/config.json`, covers everything — theme, the Codex
 projects directory, git repos to track, burnout thresholds, alert
 sensitivity, report output location, team members, goals, and enabled
 plugins. Edit it directly or use the **Settings** menu (team members) and
@@ -278,17 +282,17 @@ test/
   integration/             SQLite + filesystem tests, temp directories
   cli/                     spawns the CLI via tsx, checks exit codes and stdout
 
-.claude-plugin/            Claude Code plugin manifest + single-plugin marketplace catalog
-skills/                    Claude Code skills that shell out to the built CLI (see below)
-hooks/                     SessionStart hook that builds cc-atlas into the plugin data dir
+.codex-plugin/            Codex plugin manifest + single-plugin marketplace catalog
+skills/                    Codex skills that shell out to the built CLI (see below)
+hooks/                     SessionStart hook that builds codex-atlas into the plugin data dir
 ```
 
 Note the two different "plugin" concepts in this repo: `src/plugins/` is
-cc-atlas's **own** extensibility system (add a menu screen without
+codex-atlas's **own** extensibility system (add a menu screen without
 touching this package — see [Plugins](#plugins) below). The top-level
-`.claude-plugin/`, `skills/`, and `hooks/` are what make cc-atlas
-installable **as a Claude Code plugin** (see
-[As a Claude Code plugin](#as-a-claude-code-plugin) above) — unrelated to
+`.codex-plugin/`, `skills/`, and `hooks/` are what make codex-atlas
+installable **as a Codex plugin** (see
+[As a Codex plugin](#as-a-codex-plugin) above) — unrelated to
 each other, sharing only the word "plugin."
 
 - **Modular by layer**, not by original package — `analytics/` is pure
@@ -303,17 +307,17 @@ each other, sharing only the word "plugin."
 ## Plugins
 
 Add your own menu entries without touching this package. In
-`~/.cc-atlas/config.json`:
+`~/.codex-atlas/config.json`:
 
 ```json
-{ "plugins": { "enabled": ["my-cc-atlas-plugin"] } }
+{ "plugins": { "enabled": ["my-codex-atlas-plugin"] } }
 ```
 
-Where `my-cc-atlas-plugin` is an installed (or absolute-path) ESM module
+Where `my-codex-atlas-plugin` is an installed (or absolute-path) ESM module
 whose default export matches:
 
 ```ts
-import { definePlugin } from "cc-atlas";
+import { definePlugin } from "codex-atlas";
 
 export default definePlugin({
   id: "my-plugin",
@@ -327,26 +331,26 @@ export default definePlugin({
 
 ## Data fidelity notes
 
-- Claude Code's transcript format isn't formally documented; the parser in
+- Codex's transcript format isn't formally documented; the parser in
   `src/services/transcript-parser.ts` is deliberately defensive about
   missing/unexpected fields rather than crashing on them.
 - Dollar figures (Cost & Cache) use an illustrative blended rate, not
-  Anthropic's actual per-model, per-date pricing — treat them as
+  the model provider's actual per-model, per-date pricing — treat them as
   directional. See `src/analytics/cost.ts`.
 - "Ghost days" and AI-commit attribution are a heuristic: a commit is
-  AI-attributed if it carries Claude Code's conventional
-  `Co-Authored-By: Claude` trailer, or falls inside a recorded session
-  window. See `src/services/git-service.ts`.
-- `cc-atlas ask` is pattern-matching over a fixed, documented vocabulary,
+  AI-attributed if it carries a conventional
+  `Co-Authored-By: Claude` or `Co-Authored-By: Codex` trailer, or falls
+  inside a recorded session window. See `src/services/git-service.ts`.
+- `codex-atlas ask` is pattern-matching over a fixed, documented vocabulary,
   not a language model — see [Extras](#extras).
 
 ## Credits & inspiration
 
-cc-atlas is inspired by, and its initial feature set is repackaged from,
+codex-atlas is inspired by, and its initial feature set is repackaged from,
 [yurukusa](https://www.npmjs.com/~yurukusa)'s catalog of Claude Code
 analytics packages — full credit for those original ideas belongs there.
 See [AUDIT.md](./AUDIT.md) for the complete package-by-package mapping.
-cc-atlas is an independent, clean-room reimplementation with no code
+codex-atlas is an independent, clean-room reimplementation with no code
 dependency on yurukusa's packages, and isn't affiliated with or endorsed
 by yurukusa.
 
