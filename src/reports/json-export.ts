@@ -1,8 +1,8 @@
 import type { ReportData } from "./data.js";
 
-/** Machine-readable summary for `cc-atlas export --format json` — the
+/** Machine-readable summary for `codex-atlas export --format json` — the
  * computed stats only, not the raw session/tool-call/commit rows (those
- * stay in the SQLite database at ~/.cc-atlas/toolkit.sqlite3 for anyone who
+ * stay in the SQLite database at ~/.codex-atlas/toolkit.sqlite3 for anyone who
  * wants to query them directly). Useful for feeding a custom dashboard,
  * a cron job that posts to Slack, or any tool this toolkit doesn't
  * natively integrate with. */

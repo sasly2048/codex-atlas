@@ -2,14 +2,14 @@ import type { Db } from "../db/database.js";
 import type { ToolkitConfig } from "../core/config.js";
 import { ingestTranscripts } from "../services/ingest.js";
 import { ingestGitActivity } from "../services/git-ingest.js";
-import { CLAUDE_PROJECTS_DIR } from "../core/paths.js";
+import { CODEX_SESSIONS_DIR } from "../core/paths.js";
 import { withSpinner } from "../ui/spinner.js";
-import { good, subtle } from "../ui/theme.js";
+import { good, subtle, warn } from "../ui/theme.js";
 
 export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
-  const projectsDir = config.claudeProjectsDir || CLAUDE_PROJECTS_DIR;
+  const projectsDir = config.codexProjectsDir || CODEX_SESSIONS_DIR;
 
-  const ingestResult = await withSpinner("Scanning Claude Code session transcripts", () =>
+  const ingestResult = await withSpinner("Scanning Codex session transcripts", () =>
     ingestTranscripts(db, { projectsDir, maxAgeDays: config.ingest.maxAgeDays, sourceLabel: "you" })
   );
 
@@ -22,9 +22,13 @@ export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
   );
 
   for (const member of config.team.members) {
+    if (!member.codexProjectsDir) {
+      console.log(warn(`  ${member.name}: no Codex sessions directory configured — skipping.`));
+      continue;
+    }
     const memberResult = await withSpinner(`Scanning ${member.name}'s session transcripts`, () =>
       ingestTranscripts(db, {
-        projectsDir: member.claudeProjectsDir,
+        projectsDir: member.codexProjectsDir,
         maxAgeDays: config.ingest.maxAgeDays,
         sourceLabel: member.name,
       })
@@ -43,7 +47,7 @@ export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
   }
 
   const gitResult = await withSpinner(`Reading git history for ${config.gitRepos.length} repo(s)`, () =>
-    ingestGitActivity(db, config.gitRepos)
+    ingestGitActivity(db, config.gitRepos, { sinceDays: config.gitMaxAgeDays })
   );
   console.log(good(`  ${gitResult.commitsInserted} commit(s) synced across ${gitResult.reposScanned} repo(s)`));
 }

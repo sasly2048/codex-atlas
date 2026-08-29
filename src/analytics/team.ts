@@ -25,6 +25,10 @@ export interface TeamReport {
 }
 
 export function computeTeamReport(sessions: SessionRecord[], now = Date.now()): TeamReport {
+  // `||` would conflate an empty sourceLabel with "you", which is what the
+  // `DEFAULT_CONFIG` uses for unassigned sessions; ?? would be even stricter
+  // (only null/undefined fall through to "you") but the empty-string case
+  // is a config bug we want to recover from rather than re-categorize.
   const byMember = groupBy(sessions, (s) => s.sourceLabel || "you");
 
   const members = [...byMember.entries()]

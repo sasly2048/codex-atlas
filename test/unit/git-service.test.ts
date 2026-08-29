@@ -55,12 +55,16 @@ function fakeCommit(overrides: Partial<GitCommitRecord>): GitCommitRecord {
 }
 
 describe("isAiAttributedMessage", () => {
-  it("detects Claude Code's conventional trailer", () => {
-    expect(isAiAttributedMessage("fix bug\n\nCo-Authored-By: Claude <noreply@anthropic.com>")).toBe(true);
+  it("detects Codex's conventional trailer", () => {
+    expect(isAiAttributedMessage("fix bug\n\nCo-Authored-By: Codex <noreply@openai.com>")).toBe(true);
   });
 
-  it("detects the generated-with-claude-code phrasing", () => {
-    expect(isAiAttributedMessage("Generated with [Claude Code](https://claude.ai/code)")).toBe(true);
+  it("detects a gpt-5 trailer", () => {
+    expect(isAiAttributedMessage("wip\n\nCo-Authored-By: GPT-5 <noreply@openai.com>")).toBe(true);
+  });
+
+  it("detects the generated-with-codex phrasing", () => {
+    expect(isAiAttributedMessage("Generated with [Codex](https://openai.com/codex)")).toBe(true);
   });
 
   it("returns false for an unrelated commit message", () => {

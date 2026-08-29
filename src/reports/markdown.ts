@@ -6,7 +6,7 @@ import { formatDuration } from "../utils/dates.js";
  * them all — call it with a day/week/month-scoped ReportData. */
 export function renderMarkdownReport(data: ReportData): string {
   const lines: string[] = [];
-  lines.push(`# Claude Code Activity Report — ${data.periodLabel}`);
+  lines.push(`# Codex Activity Report — ${data.periodLabel}`);
   lines.push("");
   lines.push(`Generated ${new Date().toISOString()}`);
   lines.push("");
@@ -50,7 +50,7 @@ export function renderMarkdownReport(data: ReportData): string {
   if (data.gitActivity.ghostDays.length > 0) {
     lines.push("## Ghost Days");
     lines.push("");
-    lines.push("Days Claude Code committed autonomously with no recorded interactive session:");
+    lines.push("Days Codex committed autonomously with no recorded interactive session:");
     lines.push("");
     for (const day of data.gitActivity.ghostDays) lines.push(`- ${day}`);
     lines.push("");
@@ -70,7 +70,7 @@ export function renderMarkdownReport(data: ReportData): string {
  * meant to be pasted into a standup channel. */
 export function renderStandupReport(data: ReportData): string {
   const lines: string[] = [];
-  lines.push(`**Claude Code standup — ${data.periodLabel}**`);
+  lines.push(`**Codex standup — ${data.periodLabel}**`);
   lines.push("");
   lines.push(`- ${data.sessionStats.totalSessions} session(s), ${formatDuration(data.sessionStats.totalHours * 3_600_000)}`);
   lines.push(`- ${data.gitActivity.totalCommits} commit(s), +${data.gitActivity.totalInsertions}/-${data.gitActivity.totalDeletions}`);

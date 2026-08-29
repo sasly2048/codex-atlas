@@ -2,14 +2,14 @@ import { simpleGit } from "simple-git";
 import type { GitCommitRecord, SessionRecord } from "../types/domain.js";
 import { logger } from "../core/logger.js";
 
-const CLAUDE_TRAILER = /co-authored-by:\s*claude/i;
-const CLAUDE_GENERATED = /generated (with|by) \[?claude code/i;
+const CODEX_TRAILER = /co-authored-by:\s*(codex|gpt-?5)/i;
+const CODEX_GENERATED = /generated (with|by) \[?codex\]?/i;
 
-/** A commit is "AI-attributed" if its message carries Claude Code's
+/** A commit is "AI-attributed" if its message carries Codex's
  * conventional trailers, or if it lands inside (or shortly after) a
- * recorded session window — i.e. Claude was actively working around then. */
+ * recorded session window — i.e. Codex was actively working around then. */
 export function isAiAttributedMessage(message: string): boolean {
-  return CLAUDE_TRAILER.test(message) || CLAUDE_GENERATED.test(message);
+  return CODEX_TRAILER.test(message) || CODEX_GENERATED.test(message);
 }
 
 export interface RepoCommitsOptions {
@@ -93,7 +93,7 @@ export function correlateCommitsWithSessions(
 }
 
 /** A "ghost day" is a calendar day with AI-attributed commits but no
- * recorded interactive session — i.e. Claude Code ran autonomously
+ * recorded interactive session — i.e. Codex ran autonomously
  * (e.g. via a hook or scheduled task) while the human was away. */
 export function findGhostDays(commits: GitCommitRecord[], sessions: SessionRecord[]): string[] {
   const sessionDays = new Set(sessions.map((s) => dayKey(s.startedAt)));

@@ -2,7 +2,8 @@ import chalk from "chalk";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
-let verbose = process.env.CC_ATLAS_VERBOSE === "1";
+let verbose =
+  process.env.CODEX_ATLAS_VERBOSE === "1" || process.env.CC_ATLAS_VERBOSE === "1";
 
 export function setVerbose(value: boolean): void {
   verbose = value;

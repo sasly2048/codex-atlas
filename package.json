@@ -1,11 +1,11 @@
 {
-  "name": "cc-atlas",
-  "version": "0.1.0",
-  "description": "Unified interactive CLI for Claude Code usage analytics — session stats, tool usage, streaks, burnout, git activity, heatmaps and reports in one tool.",
+  "name": "codex-atlas",
+  "version": "0.2.0",
+  "description": "Unified interactive CLI for Codex CLI usage analytics — session stats, tool usage, streaks, burnout, git activity, heatmaps and reports in one tool.",
   "keywords": [
-    "claude-code",
-    "claude",
-    "anthropic",
+    "codex",
+    "codex-cli",
+    "openai",
     "cli",
     "analytics",
     "developer-tools",
@@ -19,7 +19,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "cc-atlas": "./bin/cc-atlas.js"
+    "codex-atlas": "./bin/codex-atlas.js"
   },
   "files": [
     "dist",
@@ -33,7 +33,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx src/cli.ts",
-    "start": "node bin/cc-atlas.js",
+    "start": "node bin/codex-atlas.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test --ext .ts",
     "test": "vitest run",

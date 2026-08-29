@@ -1,19 +1,18 @@
 {
-  "name": "cc-atlas",
-  "displayName": "cc-atlas",
-  "version": "0.1.0",
-  "description": "Local, no-network analytics for your Claude Code usage — session stats, tool usage, streaks, burnout, git activity, cost/cache savings, team leaderboards — answerable right from chat via a bundled CLI.",
+  "name": "codex-atlas",
+  "displayName": "codex-atlas",
+  "version": "0.2.0",
+  "description": "Local, no-network analytics for your Codex CLI usage — session stats, tool usage, streaks, burnout, git activity, cost/cache savings, team leaderboards — answerable right from chat via a bundled CLI.",
   "author": {
     "name": "sasly2048"
   },
-  "homepage": "https://github.com/sasly2048/cli-unified#readme",
-  "repository": "https://github.com/sasly2048/cli-unified",
+  "homepage": "https://github.com/sasly2048/codex-atlas#readme",
+  "repository": "https://github.com/sasly2048/codex-atlas",
   "license": "MIT",
   "keywords": [
-    "claude-code",
-    "analytics",
-    "productivity",
-    "burnout",
+    "codex",
+    "codex-cli",
+    "openai",
     "cli",
     "sqlite",
     "usage-stats"

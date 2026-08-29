@@ -4,8 +4,8 @@ import { sum } from "../utils/numbers.js";
 
 /** Consolidates: cc-save, cc-cache, cc-cost-forecast, cc-predict (cost half).
  *
- * Pricing is illustrative, not billing-accurate: Anthropic's published
- * per-model rates change over time and aren't embedded in session
+ * Pricing is illustrative, not billing-accurate: OpenAI's published
+ * per-model rates change over time and aren't embedded in Codex session
  * transcripts, so this uses a single representative blended rate. Treat
  * dollar figures as directional, not an invoice. */
 const ILLUSTRATIVE_RATES_PER_MTOK = {
@@ -51,7 +51,7 @@ export function computeCostReport(sessions: SessionRecord[], now = Date.now()): 
       ? 0
       : totalCacheReadTokens / (totalCacheReadTokens + totalInputTokens);
 
-  const projectedMonthEndCostUsd = projectMonthEnd(sessions, actualCostUsd, now);
+  const projectedMonthEndCostUsd = projectMonthEnd(sessions, now);
 
   return {
     totalInputTokens,
@@ -68,7 +68,7 @@ export function computeCostReport(sessions: SessionRecord[], now = Date.now()): 
   };
 }
 
-function projectMonthEnd(sessions: SessionRecord[], costSoFarThisRun: number, now: number): number {
+function projectMonthEnd(sessions: SessionRecord[], now: number): number {
   const date = new Date(now);
   const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   const dayOfMonth = date.getDate();

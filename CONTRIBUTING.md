@@ -3,8 +3,8 @@
 ## Setup
 
 ```bash
-git clone https://github.com/sasly2048/cli-unified.git cc-atlas
-cd cc-atlas
+git clone https://github.com/sasly2048/codex-atlas.git
+cd codex-atlas
 npm install
 npm run dev -- menu   # run from source, no build step
 ```
@@ -62,12 +62,18 @@ All four must pass. Tests live in `test/unit` (pure functions, no I/O),
 Migrations in `src/db/schema.ts` are append-only. If you need to change
 existing data (not just add a table/column), add a new migration entry that
 performs the transformation — don't edit a migration that's already been
-released, since users' existing `~/.cc-atlas/toolkit.sqlite3` files will
+released, since users' existing `~/.codex-atlas/toolkit.sqlite3` files will
 have already run it.
 
 ## Adding a package to AUDIT.md
 
-If yurukusa (or anyone) publishes a new single-purpose Claude Code analytics
+If anyone publishes a new single-purpose Codex analytics
 package, add a row to the table in [AUDIT.md](./AUDIT.md) following the
 existing format, classify it (Integrated / Merged / Excluded) with a
 one-line reason, and update the totals table at the bottom.
+
+> Note: AUDIT.md is currently a historical record of the original
+> cc-atlas project (a Claude Code analytics CLI built by consolidating 116
+> yurukusa packages). It is preserved for context and is not actively
+> updated. New Codex-specific feature requests belong in the issue
+> tracker.

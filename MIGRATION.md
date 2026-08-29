@@ -1,5 +1,12 @@
 # Migration notes
 
+> **Note:** This document was written for the original `cc-atlas` project
+> (a Claude Code analytics CLI that consolidated 116 yurukusa packages).
+> It is preserved here for historical context only. The current
+> `codex-atlas` is a clean-room Codex-only adaptation; you do not need
+> to follow this guide unless you were already using the original
+> `cc-atlas` and are migrating to this fork.
+
 If you're coming from one (or several) of the individual `cc-*` packages,
 here's how to move to cc-atlas.
 

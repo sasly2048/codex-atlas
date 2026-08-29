@@ -418,7 +418,7 @@ function computeAchievements(inputs: PersonalityInputs): Achievement[] {
     {
       id: "first-session",
       title: "First Contact",
-      description: "Completed your first Claude Code session.",
+      description: "Completed your first Codex session.",
       unlocked: inputs.sessionStats.totalSessions >= 1,
     },
     {

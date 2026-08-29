@@ -17,7 +17,7 @@ import { renderPrometheusExport } from "../../reports/prometheus.js";
 import { renderJsonExport } from "../../reports/json-export.js";
 import { renderTable, renderKeyValueTable } from "../../ui/table.js";
 import { renderBox } from "../../ui/banner.js";
-import { selectMenu, input } from "../../ui/prompts.js";
+import { selectMenu, input, PromptCancelledError } from "../../ui/prompts.js";
 import { heading, good, warn, bad, subtle, accent, scoreBar } from "../../ui/theme.js";
 
 function loadCore(db: Db) {
@@ -47,14 +47,21 @@ export async function showProjectComparison(db: Db): Promise<void> {
     return;
   }
 
-  const projectA = await selectMenu(
-    "First project",
-    stats.byProject.map((p) => ({ name: `${p.project} (${p.sessions} sessions)`, value: p.project }))
-  );
-  const projectB = await selectMenu(
-    "Second project",
-    stats.byProject.filter((p) => p.project !== projectA).map((p) => ({ name: `${p.project} (${p.sessions} sessions)`, value: p.project }))
-  );
+  let projectA: string;
+  let projectB: string;
+  try {
+    projectA = await selectMenu(
+      "First project",
+      stats.byProject.map((p) => ({ name: `${p.project} (${p.sessions} sessions)`, value: p.project }))
+    );
+    projectB = await selectMenu(
+      "Second project",
+      stats.byProject.filter((p) => p.project !== projectA).map((p) => ({ name: `${p.project} (${p.sessions} sessions)`, value: p.project }))
+    );
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
 
   const cmp = compareProjects(sessions, toolCalls, projectA, projectB);
 
@@ -87,15 +94,25 @@ export async function showSessionReplay(db: Db): Promise<void> {
   if (emptyStateNotice(sessions.length)) return;
 
   const recent = [...sessions].sort((a, b) => b.startedAt - a.startedAt).slice(0, 25);
-  const sessionId = await selectMenu(
-    "Pick a session to replay",
-    recent.map((s) => ({
-      name: `${new Date(s.startedAt).toLocaleString()} · ${s.project} · ${(s.durationMs / 60_000).toFixed(0)}m · ${s.toolCallCount} calls${s.errorCount > 0 ? ` · ${s.errorCount} error(s)` : ""}`,
-      value: s.id,
-    }))
-  );
+  let sessionId: string;
+  try {
+    sessionId = await selectMenu(
+      "Pick a session to replay",
+      recent.map((s) => ({
+        name: `${new Date(s.startedAt).toLocaleString()} · ${s.project} · ${(s.durationMs / 60_000).toFixed(0)}m · ${s.toolCallCount} calls${s.errorCount > 0 ? ` · ${s.errorCount} error(s)` : ""}`,
+        value: s.id,
+      }))
+    );
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
 
-  const session = sessions.find((s) => s.id === sessionId)!;
+  const session = sessions.find((s) => s.id === sessionId);
+  if (!session) {
+    console.log(warn("That session could not be loaded — it may have been removed by a sync since the menu opened."));
+    return;
+  }
   const timeline = buildSessionTimeline(session, toolCalls);
 
   console.log(
@@ -205,11 +222,17 @@ export function showGoals(db: Db, config: ToolkitConfig): void {
 }
 
 export async function runGoalsSettings(config: ToolkitConfig): Promise<ToolkitConfig> {
-  const field = await selectMenu("Goal to set", [
-    { name: `Weekly hours target (current: ${config.goals.weeklyHoursTarget || "off"})`, value: "weeklyHoursTarget" },
-    { name: `Streak target in days (current: ${config.goals.streakTargetDays || "off"})`, value: "streakTargetDays" },
-    { name: "Back", value: "back" },
-  ]);
+  let field: string;
+  try {
+    field = await selectMenu("Goal to set", [
+      { name: `Weekly hours target (current: ${config.goals.weeklyHoursTarget || "off"})`, value: "weeklyHoursTarget" },
+      { name: `Streak target in days (current: ${config.goals.streakTargetDays || "off"})`, value: "streakTargetDays" },
+      { name: "Back", value: "back" },
+    ]);
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return config;
+    throw err;
+  }
   if (field === "back") return config;
 
   if (field === "weeklyHoursTarget") {
@@ -226,7 +249,13 @@ export async function runAsk(db: Db, config: ToolkitConfig): Promise<void> {
   const { sessions, toolCalls, commits } = loadCore(db);
   if (emptyStateNotice(sessions.length)) return;
 
-  const question = await input("Ask a question about your usage (e.g. \"how many hours this week\")");
+  let question: string;
+  try {
+    question = await input("Ask a question about your usage (e.g. \"how many hours this week\")");
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
   const answer = answerQuery(question, { sessions, toolCalls, commits, burnoutConfig: config.burnout });
   console.log(heading("\n💬 " + answer));
 }
@@ -234,10 +263,16 @@ export async function runAsk(db: Db, config: ToolkitConfig): Promise<void> {
 // ── Export ───────────────────────────────────────────────────────────
 
 export async function runExport(db: Db, config: ToolkitConfig): Promise<void> {
-  const format = await selectMenu("Export format", [
-    { name: "Prometheus (metrics exposition, for Grafana/Prometheus textfile collectors)", value: "prometheus" },
-    { name: "JSON (computed stats summary)", value: "json" },
-  ]);
+  let format: string;
+  try {
+    format = await selectMenu("Export format", [
+      { name: "Prometheus (metrics exposition, for Grafana/Prometheus textfile collectors)", value: "prometheus" },
+      { name: "JSON (computed stats summary)", value: "json" },
+    ]);
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
   const data = buildReportData(db, config, 0, "All time");
   const content = format === "prometheus" ? renderPrometheusExport(data) : renderJsonExport(data);
 

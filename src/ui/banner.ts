@@ -2,14 +2,14 @@ import boxen from "boxen";
 import { title, subtle, accent } from "./theme.js";
 
 const TAGLINES = [
-  "Your Claude Code activity, unified.",
-  "116 tools. One menu. Zero context-switching.",
-  "Every session, every commit, every streak — in one place.",
-  "The command center for how you actually work.",
+  "Your Codex activity, unified.",
+  "Every Codex session, commit, and streak — in one place.",
+  "The command center for how you actually code with Codex.",
+  "Tracks your Codex usage so you don't have to.",
 ];
 
 export function renderBanner(version: string): string {
-  const art = title("cc-atlas");
+  const art = title("codex-atlas");
   const subtitle = subtle(TAGLINES[Math.floor(Math.random() * TAGLINES.length)]!);
   return boxen(`${art}\n${subtitle}`, {
     padding: 1,

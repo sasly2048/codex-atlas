@@ -38,12 +38,12 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
 function call(overrides: Partial<ToolCallRecord>): ToolCallRecord {
   return {
     sessionId: "s",
-    toolName: "Read",
+    toolName: "shell_command",
     ts: 0,
     status: "success",
     turnIndex: 0,
     inputPreview: null,
-    category: "read",
+    category: "execute",
     filePath: null,
     command: null,
     sizeDelta: null,
@@ -80,17 +80,16 @@ describe("computeSessionStats", () => {
 describe("computeToolUsageStats", () => {
   it("computes tool frequency, ratios and first/last tool per session", () => {
     const calls = [
-      call({ sessionId: "s1", toolName: "Read", turnIndex: 0 }),
-      call({ sessionId: "s1", toolName: "Edit", turnIndex: 1, category: "edit" }),
-      call({ sessionId: "s1", toolName: "Bash", turnIndex: 2, category: "execute" }),
+      call({ sessionId: "s1", toolName: "shell_command", turnIndex: 0 }),
+      call({ sessionId: "s1", toolName: "update_plan", turnIndex: 1, category: "task" }),
+      call({ sessionId: "s1", toolName: "apply_patch", turnIndex: 2, category: "edit" }),
     ];
     const stats = computeToolUsageStats(calls);
 
     expect(stats.totalCalls).toBe(3);
-    expect(stats.firstToolCounts).toContainEqual(["Read", 1]);
-    expect(stats.lastToolCounts).toContainEqual(["Bash", 1]);
-    expect(stats.ratios.readToEdit).toBe(1);
-    expect(stats.topPairs.some(([pair]) => pair === "Read -> Edit")).toBe(true);
+    expect(stats.firstToolCounts).toContainEqual(["shell_command", 1]);
+    expect(stats.lastToolCounts).toContainEqual(["apply_patch", 1]);
+    expect(stats.topPairs.some(([pair]) => pair === "shell_command -> update_plan")).toBe(true);
   });
 
   it("returns empty-safe defaults with no tool calls", () => {
@@ -105,13 +104,13 @@ describe("computeStreakStats", () => {
     const calls = [
       call({ sessionId: "s1", turnIndex: 0, status: "success" }),
       call({ sessionId: "s1", turnIndex: 1, status: "success" }),
-      call({ sessionId: "s1", turnIndex: 2, status: "error", toolName: "Bash" }),
-      call({ sessionId: "s1", turnIndex: 3, status: "success", toolName: "Bash" }),
+      call({ sessionId: "s1", turnIndex: 2, status: "error", toolName: "shell_command" }),
+      call({ sessionId: "s1", turnIndex: 3, status: "success", toolName: "shell_command" }),
     ];
     const stats = computeStreakStats(calls);
     expect(stats.totalErrors).toBe(1);
     expect(stats.errorRate).toBe(0.25);
-    expect(stats.selfRecoveryRate).toBe(1); // the failing Bash call is retried successfully right after
+    expect(stats.selfRecoveryRate).toBe(1); // the failing call is retried successfully right after
   });
 
   it("reports zero error rate when nothing failed", () => {

@@ -18,12 +18,24 @@ import { SessionRepository, ToolCallRepository, GitCommitRepository } from "./db
 import { setVerbose } from "./core/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const pkg = JSON.parse(readFileSync(path.join(__dirname, "..", "package.json"), "utf8")) as { version: string };
+
+function readVersion(): string {
+  try {
+    const raw = readFileSync(path.join(__dirname, "..", "package.json"), "utf8");
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return typeof parsed.version === "string" ? parsed.version : "0.0.0";
+  } catch {
+    // package.json missing/corrupt in a dev install shouldn't kill `--version`
+    // and `--help`; fall back to a placeholder so the CLI still boots.
+    return "0.0.0";
+  }
+}
+const pkg = { version: readVersion() };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const program = new Command();
-program.name("cc-atlas").description("Unified CLI for Claude Code usage analytics").version(pkg.version);
+program.name("codex-atlas").description("Unified CLI for Codex usage analytics — session stats, tool usage, streaks, burnout, cost/cache, team leaderboards").version(pkg.version);
 program.option("-v, --verbose", "verbose logging");
 program.hook("preAction", (thisCommand) => {
   if (thisCommand.opts().verbose) setVerbose(true);
@@ -39,7 +51,7 @@ program
 
 program
   .command("sync")
-  .description("Ingest Claude Code transcripts and configured git repos")
+  .description("Ingest Codex transcripts and configured git repos")
   .action(async () => {
     const ctx = bootstrap();
     await runSync(ctx.db, ctx.config);
@@ -125,6 +137,11 @@ program
   });
 
 program.parseAsync(process.argv).catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
+  if (err instanceof Error) {
+    console.error(err.message);
+    if (process.env.CODEX_ATLAS_VERBOSE === "1" && err.stack) console.error(err.stack);
+  } else {
+    console.error(err);
+  }
   process.exitCode = 1;
 });

@@ -384,7 +384,7 @@ export function showPersonality(db: Db, config: ToolkitConfig): void {
 
   console.log(
     renderBox(boxLines.join("\n"), {
-      title: "🎭 Your Claude Code Archetype",
+      title: "🎭 Your Codex Archetype",
       color: isPremium ? "yellow" : "magenta",
     })
   );

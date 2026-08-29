@@ -49,19 +49,19 @@ export class SessionRepository {
   /** Only 'you' sessions — every existing analytics screen stays scoped to
    * the local user even after config.team.members is populated. */
   all(sinceTs = 0): SessionRecord[] {
-    return this.db
+    const rows = this.db
       .prepare(`SELECT * FROM sessions WHERE started_at >= ? AND source_label = 'you' ORDER BY started_at ASC`)
-      .all(sinceTs)
-      .map(rowToSession);
+      .all(sinceTs) as Array<Record<string, unknown>>;
+    return rows.map(rowToSession);
   }
 
   /** Every session regardless of source_label — used only by the Team
    * Activity screen (see analytics/team.ts) to aggregate across people. */
   allSources(sinceTs = 0): SessionRecord[] {
-    return this.db
+    const rows = this.db
       .prepare(`SELECT * FROM sessions WHERE started_at >= ? ORDER BY started_at ASC`)
-      .all(sinceTs)
-      .map(rowToSession);
+      .all(sinceTs) as Array<Record<string, unknown>>;
+    return rows.map(rowToSession);
   }
 
   count(): number {
@@ -69,31 +69,31 @@ export class SessionRepository {
   }
 }
 
-function rowToSession(row: any): SessionRecord {
+function rowToSession(row: Record<string, unknown>): SessionRecord {
   return {
-    id: row.id,
-    project: row.project,
-    cwd: row.cwd,
-    sourceFile: row.source_file,
-    startedAt: row.started_at,
-    endedAt: row.ended_at,
-    durationMs: row.duration_ms,
-    turnCount: row.turn_count,
-    userTurnCount: row.user_turn_count,
-    assistantTurnCount: row.assistant_turn_count,
-    messageCount: row.message_count,
-    toolCallCount: row.tool_call_count,
-    errorCount: row.error_count,
-    model: row.model,
-    subagentCount: row.subagent_count,
-    thinkingBlockCount: row.thinking_block_count,
-    compactionCount: row.compaction_count,
-    cacheReadTokens: row.cache_read_tokens,
-    cacheCreationTokens: row.cache_creation_tokens,
-    inputTokens: row.input_tokens,
-    outputTokens: row.output_tokens,
-    maxContextTokens: row.max_context_tokens,
-    sourceLabel: row.source_label ?? "you",
+    id: String(row.id),
+    project: String(row.project),
+    cwd: (row.cwd as string | null) ?? null,
+    sourceFile: String(row.source_file),
+    startedAt: Number(row.started_at),
+    endedAt: Number(row.ended_at),
+    durationMs: Number(row.duration_ms),
+    turnCount: Number(row.turn_count),
+    userTurnCount: Number(row.user_turn_count),
+    assistantTurnCount: Number(row.assistant_turn_count),
+    messageCount: Number(row.message_count),
+    toolCallCount: Number(row.tool_call_count),
+    errorCount: Number(row.error_count),
+    model: (row.model as string | null) ?? null,
+    subagentCount: Number(row.subagent_count),
+    thinkingBlockCount: Number(row.thinking_block_count),
+    compactionCount: Number(row.compaction_count),
+    cacheReadTokens: Number(row.cache_read_tokens),
+    cacheCreationTokens: Number(row.cache_creation_tokens),
+    inputTokens: Number(row.input_tokens),
+    outputTokens: Number(row.output_tokens),
+    maxContextTokens: Number(row.max_context_tokens),
+    sourceLabel: (row.source_label as string | null) ?? "you",
   };
 }
 
@@ -116,31 +116,31 @@ export class ToolCallRepository {
    * SessionRepository.all() so combining the two never leaks a team
    * member's tool activity into the local user's screens. */
   all(sinceTs = 0): ToolCallRecord[] {
-    return this.db
+    const rows = this.db
       .prepare(
         `SELECT tool_calls.* FROM tool_calls
          JOIN sessions ON sessions.id = tool_calls.session_id
          WHERE tool_calls.ts >= ? AND sessions.source_label = 'you'
          ORDER BY tool_calls.ts ASC`
       )
-      .all(sinceTs)
-      .map(rowToToolCall);
+      .all(sinceTs) as Array<Record<string, unknown>>;
+    return rows.map(rowToToolCall);
   }
 }
 
-function rowToToolCall(row: any): ToolCallRecord {
+function rowToToolCall(row: Record<string, unknown>): ToolCallRecord {
   return {
-    id: row.id,
-    sessionId: row.session_id,
-    toolName: row.tool_name,
-    ts: row.ts,
-    status: row.status,
-    turnIndex: row.turn_index,
-    inputPreview: row.input_preview,
-    category: row.category,
-    filePath: row.file_path,
-    command: row.command,
-    sizeDelta: row.size_delta,
+    id: row.id != null ? Number(row.id) : undefined,
+    sessionId: String(row.session_id),
+    toolName: String(row.tool_name),
+    ts: Number(row.ts),
+    status: row.status as ToolCallRecord["status"],
+    turnIndex: Number(row.turn_index),
+    inputPreview: (row.input_preview as string | null) ?? null,
+    category: row.category as ToolCallRecord["category"],
+    filePath: (row.file_path as string | null) ?? null,
+    command: (row.command as string | null) ?? null,
+    sizeDelta: row.size_delta != null ? Number(row.size_delta) : null,
   };
 }
 
@@ -165,26 +165,25 @@ export class GitCommitRepository {
   }
 
   all(sinceTs = 0): GitCommitRecord[] {
-    return this.db
+    const rows = this.db
       .prepare(`SELECT * FROM git_commits WHERE ts >= ? ORDER BY ts ASC`)
-      .all(sinceTs)
-      .map((row: any) => ({ ...row, isAiAttributed: !!row.is_ai_attributed }))
-      .map(rowToCommit);
+      .all(sinceTs) as Array<Record<string, unknown>>;
+    return rows.map((row) => rowToCommit(row));
   }
 }
 
-function rowToCommit(row: any): GitCommitRecord {
+function rowToCommit(row: Record<string, unknown>): GitCommitRecord {
   return {
-    hash: row.hash,
-    repo: row.repo,
-    author: row.author,
-    authorEmail: row.author_email,
-    ts: row.ts,
-    message: row.message,
-    insertions: row.insertions,
-    deletions: row.deletions,
-    filesChanged: row.files_changed,
-    isAiAttributed: !!row.isAiAttributed,
+    hash: String(row.hash),
+    repo: String(row.repo),
+    author: String(row.author),
+    authorEmail: (row.author_email as string | null) ?? null,
+    ts: Number(row.ts),
+    message: String(row.message),
+    insertions: Number(row.insertions),
+    deletions: Number(row.deletions),
+    filesChanged: Number(row.files_changed),
+    isAiAttributed: !!row.is_ai_attributed,
   };
 }
 
@@ -216,7 +215,14 @@ export class KvCacheRepository {
     const row = this.db.prepare(`SELECT value FROM kv_cache WHERE key = ?`).get(key) as
       | { value: string }
       | undefined;
-    return row ? (JSON.parse(row.value) as T) : undefined;
+    if (!row) return undefined;
+    try {
+      return JSON.parse(row.value) as T;
+    } catch {
+      // Corrupt entry — surface as a miss rather than crashing every analytics
+      // call that touches the cache. The next `set` will overwrite the bad row.
+      return undefined;
+    }
   }
 
   set(key: string, value: unknown): void {

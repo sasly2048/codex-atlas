@@ -11,7 +11,7 @@ let dir: string;
 let db: Database.Database;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "cc-atlas-db-test-"));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-atlas-db-test-"));
   db = new Database(path.join(dir, "test.sqlite3"));
   migrate(db);
 });
@@ -36,7 +36,7 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
     messageCount: 2,
     toolCallCount: 0,
     errorCount: 0,
-    model: "claude-sonnet-5",
+    model: "gpt-5.6-terra",
     subagentCount: 0,
     thinkingBlockCount: 0,
     compactionCount: 0,
@@ -121,5 +121,18 @@ describe("KvCacheRepository", () => {
   it("returns undefined for a missing key", () => {
     const repo = new KvCacheRepository(db);
     expect(repo.get("missing")).toBeUndefined();
+  });
+
+  it("returns undefined instead of throwing when stored JSON is corrupt", () => {
+    // Bypass the `set` JSON.stringify so we can write garbage directly and
+    // confirm the `get` side handles it gracefully.
+    db.prepare(`INSERT INTO kv_cache (key, value, updated_at) VALUES (?, ?, ?)`).run(
+      "bad",
+      "not-json{",
+      Date.now()
+    );
+    const repo = new KvCacheRepository(db);
+    expect(() => repo.get("bad")).not.toThrow();
+    expect(repo.get("bad")).toBeUndefined();
   });
 });

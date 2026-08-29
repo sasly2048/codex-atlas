@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "../../db/database.js";
 import { updateConfig, type ToolkitConfig } from "../../core/config.js";
-import { REPORTS_DIR, CLAUDE_PROJECTS_DIR } from "../../core/paths.js";
+import { REPORTS_DIR, CODEX_SESSIONS_DIR } from "../../core/paths.js";
 import { buildReportData } from "../../reports/data.js";
 import { renderMarkdownReport, renderStandupReport, renderCompareReport } from "../../reports/markdown.js";
 import { renderHtmlReport } from "../../reports/html.js";
@@ -14,7 +14,7 @@ import { computeUsageForecast, hoursSinceLastSession } from "../../analytics/for
 import { recommendModel, type TaskComplexity } from "../../analytics/model-usage.js";
 import { renderKeyValueTable } from "../../ui/table.js";
 import { good, warn, bad, heading, subtle } from "../../ui/theme.js";
-import { input, selectMenu, confirm } from "../../ui/prompts.js";
+import { input, selectMenu, confirm, PromptCancelledError } from "../../ui/prompts.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -23,14 +23,33 @@ function periodSince(period: "day" | "week" | "month"): number {
   return Date.now() - days * DAY_MS;
 }
 
+/** Reject paths that try to traverse out of their starting directory with
+ * `..` segments. Used for paths the user enters through Settings so a
+ * typo (`~/reports/../etc`) doesn't silently write somewhere unexpected.
+ * Returns the normalized path on success, or null if the path was rejected. */
+function safePath(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.includes("\0")) return null;
+  const normalized = path.normalize(trimmed);
+  if (normalized.split(path.sep).includes("..")) return null;
+  return normalized;
+}
+
 export async function runReportsMenu(db: Db, config: ToolkitConfig): Promise<void> {
-  const format = await selectMenu("Report format", [
-    { name: "Markdown", value: "markdown" },
-    { name: "HTML", value: "html" },
-    { name: "Standup (short digest)", value: "standup" },
-    { name: "Receipt (fun ASCII)", value: "receipt" },
-    { name: "Compare two periods", value: "compare" },
-  ]);
+  let format: string;
+  try {
+    format = await selectMenu("Report format", [
+      { name: "Markdown", value: "markdown" },
+      { name: "HTML", value: "html" },
+      { name: "Standup (short digest)", value: "standup" },
+      { name: "Receipt (fun ASCII)", value: "receipt" },
+      { name: "Compare two periods", value: "compare" },
+    ]);
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
 
   if (format === "compare") {
     // ReportData only supports an open-ended "since" filter (no upper bound),
@@ -43,12 +62,18 @@ export async function runReportsMenu(db: Db, config: ToolkitConfig): Promise<voi
     return;
   }
 
-  const period = await selectMenu("Period", [
-    { name: "Today", value: "day" },
-    { name: "This week", value: "week" },
-    { name: "This month", value: "month" },
-  ]);
-  const data = buildReportData(db, config, periodSince(period as "day" | "week" | "month"), periodLabel(period as any));
+  let period: string;
+  try {
+    period = await selectMenu("Period", [
+      { name: "Today", value: "day" },
+      { name: "This week", value: "week" },
+      { name: "This month", value: "month" },
+    ]);
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
+  const data = buildReportData(db, config, periodSince(period as "day" | "week" | "month"), periodLabel(period as "day" | "week" | "month"));
 
   if (format === "standup") {
     console.log("\n" + renderStandupReport(data));
@@ -86,7 +111,7 @@ export function generateBadge(db: Db, config: ToolkitConfig): void {
   const filePath = path.join(outputDir, "badge.svg");
   fs.writeFileSync(filePath, svg, "utf8");
   console.log(good(`Badge written to ${filePath}`));
-  console.log(subtle(`Embed it with: ![Claude Code stats](${filePath})`));
+  console.log(subtle(`Embed it with: ![Codex stats](${filePath})`));
 }
 
 export function checkStreakAlert(db: Db, config: ToolkitConfig): boolean {
@@ -118,13 +143,19 @@ export function checkStreakAlert(db: Db, config: ToolkitConfig): boolean {
 }
 
 export async function runModelSelector(): Promise<void> {
-  const complexity = (await selectMenu("How complex is the task you're about to do?", [
-    { name: "Trivial (lookup, formatting)", value: "trivial" },
-    { name: "Simple (single-file, well-scoped)", value: "simple" },
-    { name: "Moderate (multi-file change)", value: "moderate" },
-    { name: "Complex (architecture, ambiguous requirements)", value: "complex" },
-    { name: "Research (open-ended investigation)", value: "research" },
-  ])) as TaskComplexity;
+  let complexity: TaskComplexity;
+  try {
+    complexity = (await selectMenu("How complex is the task you're about to do?", [
+      { name: "Trivial (lookup, formatting)", value: "trivial" },
+      { name: "Simple (single-file, well-scoped)", value: "simple" },
+      { name: "Moderate (multi-file change)", value: "moderate" },
+      { name: "Complex (architecture, ambiguous requirements)", value: "complex" },
+      { name: "Research (open-ended investigation)", value: "research" },
+    ])) as TaskComplexity;
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return;
+    throw err;
+  }
 
   const rec = recommendModel(complexity);
   console.log(heading(`\nRecommended: ${rec.model}`));
@@ -135,17 +166,17 @@ export function runDoctor(config: ToolkitConfig): void {
   console.log(heading("\nHealth Check"));
   const checks: Array<{ label: string; pass: boolean; detail?: string }> = [];
 
-  const claudeDir = config.claudeProjectsDir || CLAUDE_PROJECTS_DIR;
-  checks.push({ label: "Claude Code projects directory exists", pass: fs.existsSync(claudeDir), detail: claudeDir });
+  const codexDir = config.codexProjectsDir || CODEX_SESSIONS_DIR;
+  checks.push({ label: "Codex sessions directory exists", pass: fs.existsSync(codexDir), detail: codexDir });
 
   let dirReadable = false;
   try {
-    fs.readdirSync(claudeDir);
+    fs.readdirSync(codexDir);
     dirReadable = true;
   } catch {
     dirReadable = false;
   }
-  checks.push({ label: "Projects directory is readable", pass: dirReadable });
+  checks.push({ label: "Sessions directory is readable", pass: dirReadable });
 
   checks.push({
     label: "At least one git repo configured",
@@ -170,27 +201,43 @@ export function runDoctor(config: ToolkitConfig): void {
 }
 
 export async function runSettingsMenu(config: ToolkitConfig): Promise<ToolkitConfig> {
-  const field = await selectMenu("Setting to change", [
-    { name: `Claude projects directory (current: ${config.claudeProjectsDir || "(default)"})`, value: "claudeProjectsDir" },
-    { name: `Git repos (current: ${config.gitRepos.length} configured)`, value: "gitRepos" },
-    { name: `Theme (current: ${config.theme})`, value: "theme" },
-    { name: `Daily hour warning (current: ${config.burnout.dailyHourWarning}h)`, value: "dailyHourWarning" },
-    { name: `Reports output directory (current: ${config.reports.outputDir || "(default)"})`, value: "reportsDir" },
-    { name: `Team members (current: ${config.team.members.length} configured)`, value: "teamMembers" },
-    { name: "Back", value: "back" },
-  ]);
+  let field: string;
+  try {
+    field = await selectMenu("Setting to change", [
+      { name: `Codex sessions directory (current: ${config.codexProjectsDir || "(default)"})`, value: "codexProjectsDir" },
+      { name: `Git repos (current: ${config.gitRepos.length} configured)`, value: "gitRepos" },
+      { name: `Theme (current: ${config.theme})`, value: "theme" },
+      { name: `Daily hour warning (current: ${config.burnout.dailyHourWarning}h)`, value: "dailyHourWarning" },
+      { name: `Reports output directory (current: ${config.reports.outputDir || "(default)"})`, value: "reportsDir" },
+      { name: `Team members (current: ${config.team.members.length} configured)`, value: "teamMembers" },
+      { name: "Back", value: "back" },
+    ]);
+  } catch (err) {
+    if (err instanceof PromptCancelledError) return config;
+    throw err;
+  }
 
   if (field === "back") return config;
 
-  if (field === "claudeProjectsDir") {
-    const value = await input("Path to ~/.claude/projects (blank for default)", config.claudeProjectsDir);
-    return updateConfig({ claudeProjectsDir: value });
+  if (field === "codexProjectsDir") {
+    const value = await input("Path to ~/.codex/sessions (blank for default)", config.codexProjectsDir);
+    const safe = safePath(value);
+    if (safe === null) {
+      console.log(warn("Path contains parent-directory references; ignoring."));
+      return config;
+    }
+    return updateConfig({ codexProjectsDir: safe });
   }
   if (field === "gitRepos") {
     const addMore = await confirm("Add a repo path?", true);
     if (addMore) {
       const repoPath = await input("Absolute path to a git repo");
-      return updateConfig({ gitRepos: [...config.gitRepos, repoPath] });
+      const safe = safePath(repoPath);
+      if (safe === null) {
+        console.log(warn("Path contains parent-directory references; ignoring."));
+        return config;
+      }
+      return updateConfig({ gitRepos: [...config.gitRepos, safe] });
     }
     return config;
   }
@@ -207,14 +254,28 @@ export async function runSettingsMenu(config: ToolkitConfig): Promise<ToolkitCon
   }
   if (field === "reportsDir") {
     const value = await input("Reports output directory (blank for default)", config.reports.outputDir);
-    return updateConfig({ reports: { ...config.reports, outputDir: value } });
+    const safe = safePath(value);
+    if (safe === null) {
+      console.log(warn("Path contains parent-directory references; ignoring."));
+      return config;
+    }
+    return updateConfig({ reports: { ...config.reports, outputDir: safe } });
   }
   if (field === "teamMembers") {
     const addMore = await confirm("Add a team member?", true);
     if (addMore) {
-      const name = await input("Member name (used as a label, not an identity check)");
-      const claudeProjectsDir = await input("Path to their ~/.claude/projects directory");
-      return updateConfig({ team: { members: [...config.team.members, { name, claudeProjectsDir }] } });
+      const name = (await input("Member name (used as a label, not an identity check)")).trim();
+      if (!name) {
+        console.log(warn("Empty member name; ignoring."));
+        return config;
+      }
+      const codexProjectsDir = await input("Path to their ~/.codex/sessions directory");
+      const safe = safePath(codexProjectsDir);
+      if (safe === null) {
+        console.log(warn("Path contains parent-directory references; ignoring."));
+        return config;
+      }
+      return updateConfig({ team: { members: [...config.team.members, { name, codexProjectsDir: safe }] } });
     }
     return config;
   }

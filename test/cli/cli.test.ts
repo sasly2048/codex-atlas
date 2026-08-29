@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 let home: string;
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), "cc-atlas-cli-test-"));
-  fs.mkdirSync(path.join(home, ".claude", "projects"), { recursive: true });
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "codex-atlas-cli-test-"));
+  fs.mkdirSync(path.join(home, ".codex", "sessions"), { recursive: true });
 });
 
 afterEach(() => {
@@ -21,7 +21,16 @@ const TSX_CLI = path.resolve(__dirname, "../../node_modules/tsx/dist/cli.mjs");
 function runCli(args: string[]): { stdout: string; status: number } {
   try {
     const stdout = execFileSync(process.execPath, [TSX_CLI, CLI_ENTRY, ...args], {
-      env: { ...process.env, CC_ATLAS_HOME: path.join(home, ".cc-atlas"), HOME: home },
+      env: {
+        ...process.env,
+        // CODEX_ATLAS_HOME isolates the SQLite database / config from the
+        // real ~/.codex-atlas; CODEX_ATLAS_CODEX_DIR isolates the
+        // transcript scan target from the real ~/.codex/sessions, which
+        // matters on Windows where os.homedir() doesn't honor $HOME.
+        CODEX_ATLAS_HOME: path.join(home, ".codex-atlas"),
+        CODEX_ATLAS_CODEX_DIR: path.join(home, ".codex"),
+        HOME: home,
+      },
       encoding: "utf8",
     });
     return { stdout, status: 0 };
@@ -30,7 +39,7 @@ function runCli(args: string[]): { stdout: string; status: number } {
   }
 }
 
-describe("cc-atlas CLI", () => {
+describe("codex-atlas CLI", () => {
   it("prints help and lists all subcommands", () => {
     const { stdout, status } = runCli(["--help"]);
     expect(status).toBe(0);
@@ -67,8 +76,8 @@ describe("cc-atlas CLI", () => {
   it("export --format prometheus prints valid exposition text with no data", () => {
     const { stdout, status } = runCli(["export", "--format", "prometheus"]);
     expect(status).toBe(0);
-    expect(stdout).toContain("# HELP cc_atlas_sessions_total");
-    expect(stdout).toContain("cc_atlas_sessions_total 0");
+    expect(stdout).toContain("# HELP codex_atlas_sessions_total");
+    expect(stdout).toContain("codex_atlas_sessions_total 0");
   });
 
   it("export --format json prints parseable JSON with no data", () => {

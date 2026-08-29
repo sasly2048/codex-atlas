@@ -21,7 +21,7 @@ export function renderHtmlReport(data: ReportData): string {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Claude Code Report — ${escapeHtml(data.periodLabel)}</title>
+<title>Codex Activity Report — ${escapeHtml(data.periodLabel)}</title>
 <style>
   :root { color-scheme: light dark; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 880px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
@@ -38,7 +38,7 @@ export function renderHtmlReport(data: ReportData): string {
 </style>
 </head>
 <body>
-<h1>Claude Code Activity Report</h1>
+<h1>Codex Activity Report</h1>
 <p>${escapeHtml(data.periodLabel)} · generated ${new Date().toISOString()}</p>
 
 <div class="summary">

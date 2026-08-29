@@ -7,7 +7,9 @@ import { computeGoalProgress } from "../../src/analytics/goals.js";
 import { answerQuery } from "../../src/services/nlq.js";
 import { renderPrometheusExport } from "../../src/reports/prometheus.js";
 import { renderJsonExport } from "../../src/reports/json-export.js";
+import { renderStatsBadge } from "../../src/reports/badge.js";
 import { buildReportData, type ReportData } from "../../src/reports/data.js";
+import { loadPlugins } from "../../src/plugins/loader.js";
 import type { GitCommitRecord, SessionRecord, ToolCallRecord } from "../../src/types/domain.js";
 import { DEFAULT_CONFIG } from "../../src/core/config.js";
 import Database from "better-sqlite3";
@@ -187,6 +189,25 @@ describe("answerQuery", () => {
     const answer = answerQuery("what is the meaning of life", ctx, now);
     expect(answer).toContain("didn't recognize");
   });
+
+  it("does not match a short project name when only its longer sibling is mentioned", () => {
+    // Regression: substring matching would map "how many hours on code" to
+    // the project "codex" because "code" is a substring of "codex" and
+    // longer names were checked first. Project detection should require
+    // a whole-segment match.
+    const subCtx = {
+      sessions: [
+        session({ id: "1", project: "code", startedAt: now, durationMs: 3_600_000 }),
+        session({ id: "2", project: "codex", startedAt: now, durationMs: 3_600_000 }),
+      ],
+      toolCalls: [] as ToolCallRecord[],
+      commits: [] as GitCommitRecord[],
+      burnoutConfig: DEFAULT_CONFIG.burnout,
+    };
+    const answer = answerQuery("how many hours on code this week", subCtx, now);
+    expect(answer).toContain("on code");
+    expect(answer).not.toContain("on codex");
+  });
 });
 
 describe("export renderers", () => {
@@ -202,8 +223,8 @@ describe("export renderers", () => {
 
   it("renders valid Prometheus exposition text", () => {
     const text = renderPrometheusExport(buildData());
-    expect(text).toContain("# HELP cc_atlas_sessions_total");
-    expect(text).toContain("cc_atlas_sessions_total 1");
+    expect(text).toContain("# HELP codex_atlas_sessions_total");
+    expect(text).toContain("codex_atlas_sessions_total 1");
   });
 
   it("renders parseable JSON with the expected shape", () => {
@@ -211,5 +232,36 @@ describe("export renderers", () => {
     const parsed = JSON.parse(text);
     expect(parsed.sessionStats.totalSessions).toBe(1);
     expect(parsed.periodLabel).toBe("All time");
+  });
+
+  it("emits well-formed SVG via renderStatsBadge", () => {
+    // The label is hard-coded "codex" so it can't carry special
+    // characters, but the renderer is the right place to escape just in
+    // case the data ever does. Smoke-test that the output is well-formed
+    // and that no raw unescaped ampersands leak into the output.
+    const data = buildData();
+    const svg = renderStatsBadge(data, 0.42);
+    expect(svg.startsWith("<svg ")).toBe(true);
+    expect(svg.endsWith("</svg>")).toBe(true);
+    // No raw ampersands outside the few allowed entities.
+    const body = svg.replace(/&(?:amp|lt|gt|quot|#39);/g, "");
+    expect(body).not.toContain("&");
+  });
+});
+
+describe("loadPlugins safety", () => {
+  it("refuses specifiers that look like paths or URLs", async () => {
+    // The loader should silently drop anything that's not a bare package
+    // name or an absolute path. If we accepted "../foo" or "http://..." we
+    // would hand it to import(), which executes whatever it resolves to.
+    const plugins = await loadPlugins([
+      "../escape",
+      "./also-escape",
+      "/etc/passwd",
+      "http://evil.example.com/payload.js",
+      "file:///etc/passwd",
+      "name/with/slashes",
+    ]);
+    expect(plugins).toEqual([]);
   });
 });

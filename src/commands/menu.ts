@@ -1,7 +1,7 @@
 import type { AppContext } from "../core/bootstrap.js";
 import { saveConfig } from "../core/config.js";
 import { renderBanner } from "../ui/banner.js";
-import { selectMenu, input, confirm, Separator } from "../ui/prompts.js";
+import { selectMenu, input, confirm, Separator, PromptCancelledError } from "../ui/prompts.js";
 import { runSync } from "./sync.js";
 import {
   showDashboard,
@@ -71,7 +71,9 @@ export async function runInteractiveMenu(ctx: AppContext, version: string): Prom
 
   let running = true;
   while (running) {
-    const action = await selectMenu<MenuAction | string>("What would you like to do?", [
+    let action: MenuAction | string;
+    try {
+      action = await selectMenu<MenuAction | string>("What would you like to do?", [
       { name: "📊 Dashboard", value: "dashboard" },
       { name: "🔄 Sync data (ingest transcripts + git)", value: "sync" },
       new Separator("── Analytics ──"),
@@ -110,6 +112,14 @@ export async function runInteractiveMenu(ctx: AppContext, version: string): Prom
       new Separator(),
       { name: "🚪 Exit", value: "exit" },
     ]);
+    } catch (err) {
+      if (err instanceof PromptCancelledError) {
+        // Ctrl-C at the top-level menu = exit cleanly.
+        running = false;
+        continue;
+      }
+      throw err;
+    }
 
     console.log("");
 
@@ -118,16 +128,30 @@ export async function runInteractiveMenu(ctx: AppContext, version: string): Prom
       continue;
     }
 
-    if (typeof action === "string" && action.startsWith("plugin:")) {
-      const id = action.slice("plugin:".length);
-      const plugin = plugins.find((p) => p.id === id);
-      if (plugin) await plugin.run({ db: ctx.db, config: ctx.config });
-    } else {
-      await dispatch(action as MenuAction, ctx);
+    try {
+      if (typeof action === "string" && action.startsWith("plugin:")) {
+        const id = action.slice("plugin:".length);
+        const plugin = plugins.find((p) => p.id === id);
+        if (plugin) await plugin.run({ db: ctx.db, config: ctx.config });
+      } else {
+        await dispatch(action as MenuAction, ctx);
+      }
+    } catch (err) {
+      if (err instanceof PromptCancelledError) {
+        // User cancelled a sub-prompt mid-flow — just bounce back to the menu.
+      } else {
+        throw err;
+      }
     }
 
     if (running) {
-      await input("\nPress Enter to return to the menu");
+      try {
+        await input("\nPress Enter to return to the menu");
+      } catch {
+        // Ctrl-C at the "Press Enter" prompt means "exit" — drop straight out.
+        running = false;
+        continue;
+      }
       console.clear();
       console.log(renderBanner(version));
     }

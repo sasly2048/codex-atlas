@@ -1,13 +1,17 @@
 # Package Audit — the yurukusa npm ecosystem
 
-This is the source-of-truth decision record for every package published under
-[npmjs.com/~yurukusa](https://www.npmjs.com/~yurukusa) at the time cc-atlas was
-built (116 packages, July 2026). Every package is classified as one of:
+> **Note:** This is a historical record of the 116 yurukusa npm packages
+> that were consolidated into the original `cc-atlas` (a Claude Code
+> analytics CLI). It is preserved for context only. The current
+> `codex-atlas` is a clean-room Codex-only adaptation that does not
+> derive from any yurukusa package; this file is not actively updated.
 
-- **Integrated** — its functionality lives in cc-atlas, reachable from the
+- **Integrated** — its functionality lives in the original cc-atlas (the
+  Claude Code CLI this fork was adapted from), reachable from the
   interactive menu or a CLI subcommand.
-- **Integrated (partial)** — the core idea is in cc-atlas, but a sub-metric the
-  original package reported isn't reproduced (reason given per row).
+- **Integrated (partial)** — the core idea is in the original cc-atlas, but
+  a sub-metric the original package reported isn't reproduced (reason
+  given per row).
 - **Merged** — a literal or near-literal duplicate of another package in the
   list (see the huge number of `cc-x` / `@yurukusa/cc-x` scoped-and-unscoped
   republishes), folded into the one feature that covers it.

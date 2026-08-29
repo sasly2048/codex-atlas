@@ -35,24 +35,24 @@ export type TaskComplexity = "trivial" | "simple" | "moderate" | "complex" | "re
 
 const MODEL_RECOMMENDATIONS: Record<TaskComplexity, { model: string; reason: string }> = {
   trivial: {
-    model: "claude-haiku-4-5",
-    reason: "Fast, cheap, and accurate enough for lookups, formatting, or one-line edits.",
+    model: "gpt-5.6-luna",
+    reason: "Fast and cheap — well-suited for lookups, formatting, one-line edits, or read-only inspections.",
   },
   simple: {
-    model: "claude-haiku-4-5",
-    reason: "Well-scoped single-file changes rarely need a larger model.",
+    model: "gpt-5.6-luna",
+    reason: "Well-scoped single-file changes rarely need a frontier model; Luna's latency wins compound on quick tasks.",
   },
   moderate: {
-    model: "claude-sonnet-5",
-    reason: "Multi-file changes and moderate reasoning benefit from Sonnet's balance of speed and depth.",
+    model: "gpt-5.6-terra",
+    reason: "Multi-file changes and moderate reasoning benefit from Terra's balance of speed and depth.",
   },
   complex: {
-    model: "claude-opus-5",
-    reason: "Architectural decisions, ambiguous requirements, or large refactors reward Opus's deeper reasoning.",
+    model: "gpt-5.6-terra",
+    reason: "Architectural decisions, ambiguous requirements, or large refactors reward Terra's deeper reasoning at high effort.",
   },
   research: {
-    model: "claude-opus-5",
-    reason: "Open-ended investigation and synthesis across many sources favor the strongest reasoning model.",
+    model: "gpt-5.6-sol",
+    reason: "Open-ended investigation and synthesis across many sources favor Sol's xhigh reasoning budget.",
   },
 };
 

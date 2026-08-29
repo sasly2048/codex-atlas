@@ -17,7 +17,7 @@ export interface ToolkitPlugin {
   /** Short label shown in the interactive menu, e.g. "🔍 My Analyzer". */
   menuLabel: string;
   /** Invoked when the user selects this plugin from the menu, or runs
-   * `cc-atlas plugin run <id>` non-interactively. */
+   * `codex-atlas plugin run <id>` non-interactively. */
   run(ctx: PluginContext): Promise<void> | void;
 }
 

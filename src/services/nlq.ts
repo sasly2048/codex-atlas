@@ -11,7 +11,7 @@ import { sum, ratio } from "../utils/numbers.js";
  * understands a specific, documented vocabulary (hours/sessions/errors/
  * streak/burnout/cost/commits/tools, optionally scoped to a project and a
  * time period) rather than pretending to be general natural-language
- * understanding. See `cc-atlas ask --help` / the README for the supported
+ * understanding. See `codex-atlas ask --help` / the README for the supported
  * phrasings. */
 export interface NlqContext {
   sessions: SessionRecord[];
@@ -36,11 +36,29 @@ function detectPeriod(q: string, now: number): Period {
 }
 
 function detectProject(q: string, sessions: SessionRecord[]): string | null {
+  // Use word/segment boundaries instead of raw substring matching — otherwise
+  // a project named "atlas-cli" matches a question about "atlas" when the
+  // longer name is sorted first.
   const projects = [...new Set(sessions.map((s) => s.project))].sort((a, b) => b.length - a.length);
   for (const project of projects) {
-    if (q.includes(project.toLowerCase())) return project;
+    if (projectMentionedIn(q, project)) return project;
   }
   return null;
+}
+
+function projectMentionedIn(q: string, project: string): boolean {
+  const lowerProject = project.toLowerCase();
+  if (!lowerProject) return false;
+  const segments = lowerProject.split(/[\s/\-_.]+/).filter((s) => s.length >= 2);
+  for (const seg of segments) {
+    const re = new RegExp(`(^|[^a-z0-9])${escapeRegExp(seg)}([^a-z0-9]|$)`, "i");
+    if (re.test(q)) return true;
+  }
+  return false;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Answers a fixed vocabulary of questions about locally computed stats.
@@ -111,6 +129,6 @@ export function answerQuery(question: string, ctx: NlqContext, now = Date.now())
   return (
     "I didn't recognize that one. Try asking about: hours, sessions, error rate, streak, burnout, " +
     "most-used tool, cost, or commits — optionally with a project name and a period " +
-    "(today / this week / this month / all time). Example: \"how many hours on cc-atlas this week\"."
+    "(today / this week / this month / all time). Example: \"how many hours on codex-atlas this week\"."
   );
 }

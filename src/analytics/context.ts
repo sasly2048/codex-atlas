@@ -14,7 +14,7 @@ export interface ContextReport {
   totalTranscriptTokens: number; // input+output+cache, a proxy for total disk/history size
 }
 
-const CONTEXT_WINDOW_ASSUMED = 200_000; // Claude's standard context window, used only for tiering
+const CONTEXT_WINDOW_ASSUMED = 200_000; // Codex's standard context window, used only for tiering
 
 export function computeContextReport(sessions: SessionRecord[]): ContextReport {
   if (sessions.length === 0) {

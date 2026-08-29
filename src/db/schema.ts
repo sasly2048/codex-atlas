@@ -80,7 +80,7 @@ export const MIGRATIONS: string[] = [
   );
   `,
   // v2: tag sessions with who they came from, so a single database can hold
-  // more than one person's ~/.claude history (see analytics/team.ts).
+  // more than one person's Codex history (see analytics/team.ts).
   `
   ALTER TABLE sessions ADD COLUMN source_label TEXT NOT NULL DEFAULT 'you';
   CREATE INDEX IF NOT EXISTS idx_sessions_source_label ON sessions(source_label);

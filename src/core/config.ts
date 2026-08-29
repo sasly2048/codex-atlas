@@ -6,7 +6,7 @@ export interface ToolkitConfig {
   /** Schema version, bumped when defaults/shape change so we can migrate old files. */
   version: number;
   theme: "gradient" | "plain";
-  claudeProjectsDir: string;
+  codexProjectsDir: string;
   gitRepos: string[];
   burnout: {
     dailyHourWarning: number;
@@ -27,12 +27,16 @@ export interface ToolkitConfig {
     /** Only ingest transcripts modified within the last N days (0 = no limit). */
     maxAgeDays: number;
   };
-  /** Additional ~/.claude installs to aggregate into this same database,
-   * each tagged with a name — see analytics/team.ts and the "Team Activity"
+  /** Git-history cap. Only commits within the last N days are read from
+   * configured repos on every sync (0 = no limit). Defaults to a year,
+   * which is the meaningful window for ghost-day / productivity scoring. */
+  gitMaxAgeDays: number;
+  /** Additional Codex installs to aggregate into this same database, each
+   * tagged with a name — see analytics/team.ts and the "Team Activity"
    * menu screen. Local-only: no network calls, just extra directories read
-   * on `sync`, the same way claudeProjectsDir is. */
+   * on `sync`, the same way codexProjectsDir is. */
   team: {
-    members: Array<{ name: string; claudeProjectsDir: string }>;
+    members: Array<{ name: string; codexProjectsDir: string }>;
   };
   goals: {
     /** 0 disables the goal. */
@@ -42,9 +46,9 @@ export interface ToolkitConfig {
 }
 
 export const DEFAULT_CONFIG: ToolkitConfig = {
-  version: 1,
+  version: 2,
   theme: "gradient",
-  claudeProjectsDir: "",
+  codexProjectsDir: "",
   gitRepos: [],
   burnout: {
     dailyHourWarning: 8,
@@ -64,6 +68,7 @@ export const DEFAULT_CONFIG: ToolkitConfig = {
   ingest: {
     maxAgeDays: 0,
   },
+  gitMaxAgeDays: 365,
   team: {
     members: [],
   },
@@ -98,14 +103,40 @@ export function loadConfig(): ToolkitConfig {
 
   try {
     const raw = fs.readFileSync(CONFIG_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<ToolkitConfig>;
-    cached = deepMerge(DEFAULT_CONFIG, parsed);
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    migrateInPlace(parsed);
+    cached = deepMerge(DEFAULT_CONFIG, parsed as Partial<ToolkitConfig>);
     return cached;
   } catch (err) {
     throw new Error(
       `Could not parse config at ${CONFIG_PATH}: ${(err as Error).message}. ` +
         `Fix or delete the file and it will be recreated with defaults.`
     );
+  }
+}
+
+/** In-place migration of older config shapes. v1 stored the Codex
+ * transcripts path under `claudeProjectsDir` (the project was forked
+ * from `cc-atlas` and the name change was incomplete); v2 renames it
+ * to `codexProjectsDir` and the same for `team[].claudeProjectsDir`.
+ * Idempotent: a v2 config is a no-op. */
+function migrateInPlace(parsed: Record<string, unknown>): void {
+  if (typeof parsed.claudeProjectsDir === "string" && parsed.codexProjectsDir === undefined) {
+    parsed.codexProjectsDir = parsed.claudeProjectsDir;
+  }
+  delete parsed.claudeProjectsDir;
+  delete parsed.version;
+  if (Array.isArray(parsed.team) && Array.isArray((parsed.team as any).members)) {
+    // no-op: `team` is an object, not an array, in v1
+  }
+  const team = parsed.team as { members?: Array<Record<string, unknown>> } | undefined;
+  if (team && Array.isArray(team.members)) {
+    for (const member of team.members) {
+      if (typeof member.claudeProjectsDir === "string" && member.codexProjectsDir === undefined) {
+        member.codexProjectsDir = member.claudeProjectsDir;
+      }
+      delete member.claudeProjectsDir;
+    }
   }
 }
 

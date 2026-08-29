@@ -28,7 +28,7 @@ export interface SessionRecord {
   maxContextTokens: number;
   /** Who this session came from — 'you' by default, or a team member name
    * when ingested via config.team.members. Lets one database aggregate
-   * more than one person's ~/.claude history (see analytics/team.ts). */
+   * more than one person's Codex history (see analytics/team.ts). */
   sourceLabel: string;
 }
 

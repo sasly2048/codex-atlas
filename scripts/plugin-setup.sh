@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs cc-atlas's dependencies and builds it from source into the
-# plugin's persistent data directory (${CLAUDE_PLUGIN_DATA}), which
-# survives plugin updates — unlike ${CLAUDE_PLUGIN_ROOT}, which is
+# Installs codex-atlas's dependencies and builds it from source into the
+# plugin's persistent data directory (${CODEX_PLUGIN_DATA}), which
+# survives plugin updates — unlike ${CODEX_PLUGIN_ROOT}, which is
 # replaced on every update and should be treated as read-only/ephemeral.
 #
 # Runs on every SessionStart (see hooks/hooks.json) but is a fast no-op
@@ -10,8 +10,8 @@
 # (i.e. first run, or a plugin update that bumped a dependency).
 set -euo pipefail
 
-ROOT="${CLAUDE_PLUGIN_ROOT:?CLAUDE_PLUGIN_ROOT not set — this script must run as a cc-atlas plugin hook}"
-DATA="${CLAUDE_PLUGIN_DATA:?CLAUDE_PLUGIN_DATA not set — this script must run as a cc-atlas plugin hook}"
+ROOT="${CODEX_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?either CODEX_PLUGIN_ROOT or CLAUDE_PLUGIN_ROOT must be set — this script must run as a codex-atlas plugin hook}}"
+DATA="${CODEX_PLUGIN_DATA:-${CLAUDE_PLUGIN_DATA:?either CODEX_PLUGIN_DATA or CLAUDE_PLUGIN_DATA must be set — this script must run as a codex-atlas plugin hook}}"
 
 mkdir -p "$DATA"
 
@@ -25,17 +25,26 @@ setup() {
   if [ -f "$ROOT/package-lock.json" ]; then
     cp "$ROOT/package-lock.json" .
   fi
+  # npm ships with its own node; remember its bin dir so the `tsc`
+  # we run next can find a matching node interpreter. Some Codex/
+  # Claude plugin runtimes invoke this script with a minimal PATH
+  # that doesn't include node itself, only npm.
+  local npm_bin
+  npm_bin="$(dirname "$(command -v npm)")"
+  export PATH="$npm_bin:$DATA/node_modules/.bin:$PATH"
   npm install --no-audit --no-fund --loglevel=error
   rm -rf "$DATA/dist"
   "$DATA/node_modules/.bin/tsc" -p "$ROOT/tsconfig.json" --outDir "$DATA/dist"
 }
 
 if setup; then
-  echo "cc-atlas: ready." >&2
+  echo "codex-atlas: ready." >&2
+  exit 0
 else
   # Remove the copied manifest so the diff check above fails next time,
   # forcing a retry instead of silently staying broken.
   rm -f "$DATA/package.json"
-  echo "cc-atlas: setup failed — will retry next session. To retry now, run:" >&2
+  echo "codex-atlas: setup failed — will retry next session. To retry now, run:" >&2
   echo "  bash \"$ROOT/scripts/plugin-setup.sh\"" >&2
+  exit 1
 fi

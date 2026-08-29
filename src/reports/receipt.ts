@@ -15,7 +15,7 @@ function row(label: string, value: string): string {
  * printed to look like a register tape. */
 export function renderReceipt(data: ReportData): string {
   const lines: string[] = [];
-  lines.push(center("CLAUDE CODE"));
+  lines.push(center("CODEX"));
   lines.push(center("Daily Work Receipt"));
   lines.push(line("="));
   lines.push(row("Period", data.periodLabel));

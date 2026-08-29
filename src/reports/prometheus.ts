@@ -3,18 +3,18 @@ import type { ReportData } from "./data.js";
 /** Not derived from any yurukusa package — all of them are terminal/browser
  * output only. This emits the standard Prometheus text exposition format
  * (https://prometheus.io/docs/instrumenting/exposition_formats/) so
- * `cc-atlas export --format prometheus` can feed an existing Grafana/
+ * `codex-atlas export --format prometheus` can feed an existing Grafana/
  * Prometheus stack via a file-based textfile collector, instead of forcing
  * you into yet another dashboard. */
 export function renderPrometheusExport(data: ReportData): string {
   const lines: string[] = [];
   const metric = (name: string, help: string, type: "gauge" | "counter", value: number, labels = ""): void => {
-    lines.push(`# HELP cc_atlas_${name} ${help}`);
-    lines.push(`# TYPE cc_atlas_${name} ${type}`);
-    lines.push(`cc_atlas_${name}${labels} ${value}`);
+    lines.push(`# HELP codex_atlas_${name} ${help}`);
+    lines.push(`# TYPE codex_atlas_${name} ${type}`);
+    lines.push(`codex_atlas_${name}${labels} ${value}`);
   };
 
-  metric("sessions_total", "Total Claude Code sessions recorded", "counter", data.sessionStats.totalSessions);
+  metric("sessions_total", "Total Codex sessions recorded", "counter", data.sessionStats.totalSessions);
   metric("hours_total", "Total hours of recorded session time", "counter", round(data.sessionStats.totalHours));
   metric("session_duration_minutes_avg", "Average session duration in minutes", "gauge", round(data.sessionStats.avgSessionMinutes));
   metric("session_duration_minutes_p90", "90th percentile session duration in minutes", "gauge", round(data.sessionStats.p90SessionMinutes));
