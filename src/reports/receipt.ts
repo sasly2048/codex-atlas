@@ -30,7 +30,7 @@ export function renderReceipt(data: ReportData): string {
     lines.push(row(`  ${tool}`, `x${count}`));
   }
   lines.push(line());
-  lines.push(row("TOTAL COST (est.)", `$${data.cost.actualCostUsd.toFixed(2)}`));
+  lines.push(row("TOTAL COST (est.)", `$${data.cost.estimatedCostUsd.toFixed(2)}`));
   lines.push(row("SAVED VIA CACHE", `$${data.cost.cacheSavingsUsd.toFixed(2)}`));
   lines.push(line("="));
   lines.push(center("The AI never clocks out."));

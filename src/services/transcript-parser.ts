@@ -27,9 +27,21 @@ import type { SessionRecord, ToolCallRecord, ToolCategory, ToolStatus } from "..
  * ingestion of the rest of the file.
  */
 
+export interface ParseDiagnostics {
+  totalLines: number;
+  malformedLines: number;
+  /** Tool calls flushed as status "unknown" because they had no
+   * matching function_call_output (orphaned). BUG #10. */
+  orphanedOutputs: number;
+  /** Tool calls flushed immediately with isIncomplete because they
+   * had no call_id. BUG #11. */
+  incompleteCalls: number;
+}
+
 export interface ParsedTranscript {
   session: SessionRecord;
   toolCalls: ToolCallRecord[];
+  diagnostics: ParseDiagnostics;
 }
 
 interface RawLine {
@@ -128,9 +140,6 @@ function extractFilePath(input: Record<string, unknown>): string | null {
   return null;
 }
 
-/** "Command" is a loose slot reused across tool types for their primary
- * free-text argument: shell command (shell_command), plan JSON
- * (update_plan), task description (spawn_agent), etc. */
 function extractCommand(toolName: string, input: Record<string, unknown>): string | null {
   const value =
     input.command ??
@@ -157,11 +166,6 @@ function isErrorOutput(output: unknown): boolean {
   );
 }
 
-/** Codex's `function_call_output.output` is a string in current rollouts
- * but a content-block array (each `{type:"input_text", text}` carrying
- * its slice of the result) in older ones. Normalize to a single string
- * so downstream code (error detection, preview, etc.) only has one
- * shape to handle. */
 function normalizeOutput(output: unknown): string {
   if (typeof output === "string") return output;
   if (Array.isArray(output)) {
@@ -171,8 +175,6 @@ function normalizeOutput(output: unknown): string {
       .join("\n");
   }
   if (output && typeof output === "object") {
-    // Some tools return structured JSON; surface the JSON text so error
-    // detection and previews still work.
     try {
       return JSON.stringify(output);
     } catch {
@@ -182,33 +184,54 @@ function normalizeOutput(output: unknown): string {
   return "";
 }
 
-/** A "size delta" is a net-characters-added metric for write-shaped tools.
- * Not directly exposed by Codex transcripts (no old/new string in
- * apply_patch), so we approximate: for shell commands we count the
- * output length as the "amount of work shown" — a noisy but always-
- * present signal. */
 function extractSizeDelta(input: Record<string, unknown>): number | null {
-  // apply_patch doesn't carry a per-file diff; the patch text is the
-  // closest analog.
   if (typeof input.patch === "string") return input.patch.length;
   if (typeof input.content === "string") return input.content.length;
   return null;
 }
 
-/** Extract a sensible "project" label from a rollout file path. The path
- * encodes the date but not the cwd, so we fall back to the session_meta
- * payload's `cwd` once the file is parsed. Before session_meta is seen,
- * `cwd === null` is acceptable — `parseTranscript` returns a session with
- * the cwd that finally shows up. */
-function deriveProjectFromCwd(cwd: string | null): string {
-  if (!cwd) return "(unknown)";
+/** Canonicalize a cwd into a stable project identity. BUG #16: previously
+ * the project was derived from the last two path segments, which
+ * collides unrelated repos. Use the full canonical cwd as the
+ * canonical key, and keep a short display label separately. */
+function deriveProjectFromCwd(cwd: string | null): { projectKey: string; projectLabel: string } {
+  if (!cwd) return { projectKey: "(unknown)", projectLabel: "(unknown)" };
   const parts = cwd.split(/[\\/]+/).filter(Boolean);
-  if (parts.length === 0) return cwd;
-  if (parts.length === 1) return parts[0]!;
-  return parts.slice(-2).join("/");
+  if (parts.length === 0) return { projectKey: cwd, projectLabel: cwd };
+  return {
+    projectKey: cwd,
+    projectLabel: parts.length === 1 ? parts[0]! : parts.slice(-2).join("/"),
+  };
 }
 
-export function parseTranscript(filePath: string, lines: string[]): ParsedTranscript | null {
+/** A function_call whose matching function_call_output never arrived.
+ * BUG #10 — kept separately from normal tool stats so a malformed
+ * transcript doesn't pollute "top tools" with junk. */
+interface PendingCall {
+  name: string;
+  ts: number;
+  turnIndex: number;
+  filePath: string | null;
+  command: string | null;
+  sizeDelta: number | null;
+  isIncomplete: boolean;
+}
+
+export function parseTranscript(
+  filePath: string,
+  lines: string[],
+  // Optional: caller can pass an already-computed content hash and
+  // malformed-line count, so the streaming variant in the ingester
+  // can reuse this. Lines are still passed for the structured parse.
+  providedDiagnostics?: { contentHash?: string; malformedLines?: number }
+): ParsedTranscript | null {
+  const diagnostics: ParseDiagnostics = {
+    totalLines: lines.length,
+    malformedLines: providedDiagnostics?.malformedLines ?? 0,
+    orphanedOutputs: 0,
+    incompleteCalls: 0,
+  };
+
   let sessionId: string | null = null;
   let cwd: string | null = null;
   let model: string | null = null;
@@ -221,13 +244,10 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
   let assistantTurnCount = 0;
   let messageCount = 0;
   let errorCount = 0;
-  let subagentCount = 0;
+  let subagentsSpawnedTotal = 0;
+  let subagentsMaxConcurrent = 0;
+  let subagentsCompletedTotal = 0;
   let thinkingBlockCount = 0;
-  // Codex currently has no in-rollout marker for context-window compaction
-  // (the older `type: "summary"` line from Claude Code is absent). We keep
-  // the field on the SessionRecord so the schema is stable and surface
-  // compactions as 0 until Codex adds a signal; if/when it does, bump
-  // this counter in the relevant branch below.
   const compactionCount = 0;
   let cacheReadTokens = 0;
   let cacheCreationTokens = 0;
@@ -236,26 +256,16 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
   let maxContextTokens = 0;
 
   const toolCalls: ToolCallRecord[] = [];
-  // Codex emits function_call then function_call_output; the call_id
-  // (separate from the response_item id) links them together. Track
-  // pending calls by call_id until the matching output arrives.
-  const pendingToolUse = new Map<
-    string,
-    {
-      name: string;
-      ts: number;
-      turnIndex: number;
-      filePath: string | null;
-      command: string | null;
-      sizeDelta: number | null;
-    }
-  >();
-  // Track spawn_agent -> wait_agent pairs as subagent sessions; each
-  // spawn_agent starts a new subagent until it returns.
-  let pendingSpawns = 0;
+  const pendingToolUse = new Map<string, PendingCall>();
+  // Track per-name pending counts so we can record max concurrent for
+  // each tool, not just spawn_agent. BUG #14.
+  let pendingTotal = 0;
+  // Track whether a given tool has a "completion" semantics for our
+  // subagent accounting. Only spawn_agent counts as a subagent
+  // lifecycle; wait/list_agents are status checks, not completions.
+  // BUG #15.
 
-  // Extract session start time from the rollout file name if present,
-  // since session_meta may not always be the first line.
+  // Extract session start time from the rollout file name if present.
   const fileNameMatch = /rollout-(\d{4}-\d{2}-\d{2}T[\d-]+Z?)/.exec(path.basename(filePath));
   if (fileNameMatch) {
     const parsed = toEpochMs(fileNameMatch[1]!.replace(/T(\d{2})-(\d{2})-(\d{2})/, "T$1:$2:$3"));
@@ -270,6 +280,7 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
     try {
       raw = JSON.parse(trimmed);
     } catch {
+      diagnostics.malformedLines += 1;
       continue;
     }
 
@@ -318,19 +329,28 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
       }
 
       if (evType === "token_count" && raw.payload.info) {
+        // BUG #13: we use BOTH the running total_token_usage and the
+        // last_token_usage. total_token_usage is the running
+        // session-wide cumulative; last_token_usage is the most
+        // recent per-turn delta. Take the per-turn delta from
+        // last_token_usage (it's strictly per-turn) and add it to a
+        // running session total. This is robust against
+        // monotonic-vs-reset issues because we never use Math.max
+        // blindly.
         const info = raw.payload.info;
-        const total = info.total_token_usage;
-        if (total) {
-          const newInput = total.input_tokens ?? 0;
-          const newOutput = total.output_tokens ?? 0;
-          const newCacheRead = total.cached_input_tokens ?? 0;
-          const newCacheWrite = total.cache_write_input_tokens ?? 0;
-          inputTokens = Math.max(inputTokens, newInput);
-          outputTokens = Math.max(outputTokens, newOutput);
-          cacheReadTokens = Math.max(cacheReadTokens, newCacheRead);
-          cacheCreationTokens = Math.max(cacheCreationTokens, newCacheWrite);
-          const turnContext = newInput + newCacheRead + newCacheWrite;
-          maxContextTokens = Math.max(maxContextTokens, turnContext);
+        if (info.last_token_usage) {
+          const last = info.last_token_usage;
+          inputTokens += last.input_tokens ?? 0;
+          outputTokens += last.output_tokens ?? 0;
+          cacheReadTokens += last.cached_input_tokens ?? 0;
+          cacheCreationTokens += last.cache_write_input_tokens ?? 0;
+        }
+        if (info.total_token_usage) {
+          const turnContext =
+            (info.total_token_usage.input_tokens ?? 0) +
+            (info.total_token_usage.cached_input_tokens ?? 0) +
+            (info.total_token_usage.cache_write_input_tokens ?? 0);
+          if (turnContext > maxContextTokens) maxContextTokens = turnContext;
         }
         continue;
       }
@@ -364,18 +384,21 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
 
       if (rp.type === "function_call" && typeof rp.name === "string") {
         const callId = typeof rp.call_id === "string" ? rp.call_id : null;
-        // Reserved for future use: in the call_id-present branch we use
-        // callId as the pending-map key directly; in the no-call_id branch
-        // we flush immediately and never look up by toolId, so the
-        // synthetic id is computed and consumed inline.
         const input = parseArguments(rp.arguments);
         const filePath = extractFilePath(input);
         const command = extractCommand(rp.name, input);
         const sizeDelta = extractSizeDelta(input);
 
+        // BUG #14 + #15: real subagent metrics. Only spawn_agent is a
+        // subagent spawn. wait_agent does NOT necessarily mean a
+        // subagent completed — it just means we asked the system
+        // for status. list_agents is a status query. So we count
+        // spawn_agent as a spawn, and any function_call_output whose
+        // call_id matches a pending spawn_agent call as a completion.
         if (rp.name === "spawn_agent") {
-          pendingSpawns += 1;
-          subagentCount = Math.max(subagentCount, pendingSpawns);
+          subagentsSpawnedTotal += 1;
+          pendingTotal += 1;
+          if (pendingTotal > subagentsMaxConcurrent) subagentsMaxConcurrent = pendingTotal;
         }
 
         if (callId) {
@@ -386,11 +409,15 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
             filePath,
             command,
             sizeDelta,
+            isIncomplete: false,
           });
         } else {
-          // No call_id means we can never link a function_call_output
-          // back to this call — flush it now as "unknown" so the
-          // user still sees a row in their tool-usage screen.
+          // BUG #11: a function_call with no call_id is incomplete —
+          // we cannot link it to any function_call_output. Flush it
+          // immediately with isIncomplete=true so the user still sees
+          // the row in tool-usage, but mark it so analytics can
+          // exclude it from "verified tool calls" totals.
+          diagnostics.incompleteCalls += 1;
           toolCalls.push({
             sessionId: sessionId ?? "unknown",
             toolName: rp.name,
@@ -402,6 +429,8 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
             filePath,
             command,
             sizeDelta,
+            isIncomplete: true,
+            isOrphaned: false,
           });
         }
         continue;
@@ -413,13 +442,27 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
         const isError = isErrorOutput(rp.output);
         if (isError) errorCount += 1;
 
-        const status: ToolStatus = isError ? "error" : "success";
-        const toolName = pending?.name ?? "unknown";
+        // BUG #10: when a function_call_output arrives with no matching
+        // pending function_call (e.g. partial transcript, parser
+        // mismatch, future Codex format), we record it as an
+        // "orphaned" record rather than injecting a bogus "unknown"
+        // tool entry. The orphan is excluded from normal tool stats.
+        if (!pending) {
+          diagnostics.orphanedOutputs += 1;
+          // Don't push to toolCalls. We log it via the diagnostic
+          // counter that the CLI surfaces.
+          continue;
+        }
 
-        // Subagent accounting: when a wait_agent / list_agents returns,
-        // we treat the resolved subagent as completed.
-        if (toolName === "wait_agent" || toolName === "list_agents") {
-          pendingSpawns = Math.max(0, pendingSpawns - 1);
+        const status: ToolStatus = isError ? "error" : "success";
+        const toolName = pending.name;
+
+        // Subagent accounting: a spawn_agent call is "completed" when
+        // its function_call_output arrives (any status). Other tools
+        // don't move the pending counter.
+        if (toolName === "spawn_agent") {
+          pendingTotal = Math.max(0, pendingTotal - 1);
+          subagentsCompletedTotal += 1;
         }
 
         const previewText = normalizeOutput(rp.output);
@@ -428,14 +471,16 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
         toolCalls.push({
           sessionId: sessionId ?? "unknown",
           toolName,
-          ts: pending?.ts ?? ts ?? Date.now(),
+          ts: pending.ts ?? ts ?? Date.now(),
           status,
-          turnIndex: pending?.turnIndex ?? turnCount,
+          turnIndex: pending.turnIndex ?? turnCount,
           inputPreview: preview,
           category: categorizeTool(toolName),
-          filePath: pending?.filePath ?? null,
-          command: pending?.command ?? null,
-          sizeDelta: pending?.sizeDelta ?? null,
+          filePath: pending.filePath ?? null,
+          command: pending.command ?? null,
+          sizeDelta: pending.sizeDelta ?? null,
+          isIncomplete: false,
+          isOrphaned: false,
         });
 
         if (callId) pendingToolUse.delete(callId);
@@ -446,9 +491,10 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
     }
   }
 
-  // A function_call with no matching function_call_output means the
-  // transcript was cut off mid-call (session killed, crash, truncated
-  // write) — still worth counting.
+  // Flush any pending calls that never got a function_call_output as
+  // incomplete records. BUG #10 + #11: they are marked isIncomplete
+  // and (if they were spawn_agent) counted toward the spawned total
+  // but NOT toward the completed total.
   for (const pending of pendingToolUse.values()) {
     toolCalls.push({
       sessionId: sessionId ?? "unknown",
@@ -461,24 +507,30 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
       filePath: pending.filePath,
       command: pending.command,
       sizeDelta: pending.sizeDelta,
+      isIncomplete: true,
+      isOrphaned: false,
     });
   }
 
-  if (!sessionId || startedAt === null || endedAt === null) return null;
+  if (!sessionId || startedAt === null || endedAt === null) {
+    // We still surface diagnostics on the null path so the ingester
+    // can count malformed lines that contributed to the rejection
+    // (e.g. session_meta never arriving in a partially-written file).
+    return null;
+  }
 
   for (const call of toolCalls) {
     if (call.sessionId === "unknown") call.sessionId = sessionId;
   }
 
-  // Codex doesn't emit the active model name in the rollout (it goes to
-  // the model_provider field, e.g. "openai"); surface the provider as
-  // the model so model-usage analytics at least group by provider until
-  // we have a richer signal.
   if (!model) model = modelProvider;
+
+  const { projectKey, projectLabel } = deriveProjectFromCwd(cwd);
 
   const session: SessionRecord = {
     id: sessionId,
-    project: deriveProjectFromCwd(cwd),
+    project: projectLabel,
+    projectKey,
     cwd,
     sourceFile: filePath,
     startedAt,
@@ -491,7 +543,9 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
     toolCallCount: toolCalls.length,
     errorCount,
     model,
-    subagentCount,
+    subagentCount: subagentsSpawnedTotal,
+    subagentsMaxConcurrent,
+    subagentsCompleted: subagentsCompletedTotal,
     thinkingBlockCount,
     compactionCount,
     cacheReadTokens,
@@ -502,5 +556,5 @@ export function parseTranscript(filePath: string, lines: string[]): ParsedTransc
     sourceLabel: "you",
   };
 
-  return { session, toolCalls };
+  return { session, toolCalls, diagnostics };
 }

@@ -109,7 +109,7 @@ export function answerQuery(question: string, ctx: NlqContext, now = Date.now())
 
   if (/\b(cost|spend|spent|money|\$)/.test(q)) {
     const cost = computeCostReport(sessions, now);
-    return `Estimated cost${scope} for ${period.label}: $${cost.actualCostUsd.toFixed(2)} (illustrative rate; cache saved ~$${cost.cacheSavingsUsd.toFixed(2)}).`;
+    return `Estimated cost${scope} for ${period.label}: $${cost.estimatedCostUsd.toFixed(2)} (illustrative rate; cache saved ~$${cost.cacheSavingsUsd.toFixed(2)}).`;
   }
 
   if (/\bcommit/.test(q)) {

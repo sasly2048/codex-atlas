@@ -25,6 +25,7 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
   return {
     id: "s1",
     project: "demo",
+    projectKey: "/tmp/demo",
     cwd: null,
     sourceFile: "f.jsonl",
     startedAt: 1000,
@@ -38,6 +39,8 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
     errorCount: 0,
     model: "gpt-5.6-terra",
     subagentCount: 0,
+    subagentsMaxConcurrent: 0,
+    subagentsCompleted: 0,
     thinkingBlockCount: 0,
     compactionCount: 0,
     cacheReadTokens: 0,
@@ -81,19 +84,22 @@ describe("ToolCallRepository", () => {
     new SessionRepository(db).upsert(session({}));
     const repo = new ToolCallRepository(db);
     const calls: ToolCallRecord[] = [
-      { sessionId: "s1", toolName: "Bash", ts: 200, status: "success", turnIndex: 1, inputPreview: null, category: "execute", filePath: null, command: "ls", sizeDelta: null },
-      { sessionId: "s1", toolName: "Read", ts: 100, status: "success", turnIndex: 0, inputPreview: null, category: "read", filePath: "/a", command: null, sizeDelta: null },
+      { sessionId: "s1", toolName: "shell_command", ts: 200, status: "success", turnIndex: 1, inputPreview: null, category: "execute", filePath: null, command: "ls", sizeDelta: null, isIncomplete: false, isOrphaned: false },
+      { sessionId: "s1", toolName: "Read", ts: 100, status: "success", turnIndex: 0, inputPreview: null, category: "read", filePath: "/a", command: null, sizeDelta: null, isIncomplete: false, isOrphaned: false },
     ];
     repo.insertMany(calls);
     const all = repo.all();
-    expect(all.map((c) => c.toolName)).toEqual(["Read", "Bash"]);
+    expect(all.map((c) => c.toolName)).toEqual(["Read", "shell_command"]);
   });
 });
 
 describe("GitCommitRepository", () => {
-  it("ignores duplicate (repo, hash) inserts", () => {
+  it("upserts on duplicate (repo, hash) rather than silently dropping", () => {
+    // BUG #2 regression: the legacy `INSERT OR IGNORE` permanently
+    // pinned the first row's attribution. UPSERT must succeed, AND the
+    // second insert's attribution must replace the first.
     const repo = new GitCommitRepository(db);
-    const commit: GitCommitRecord = {
+    const baseCommit: GitCommitRecord = {
       hash: "abc",
       repo: "/tmp/r",
       author: "A",
@@ -103,11 +109,45 @@ describe("GitCommitRepository", () => {
       insertions: 1,
       deletions: 0,
       filesChanged: 1,
-      isAiAttributed: false,
+      attributionSource: "unknown",
+      attributionConfidence: "unknown",
+      attributionAlgorithmVersion: 1,
     };
-    repo.insertMany([commit]);
-    repo.insertMany([commit]);
+    repo.upsertMany([{ ...baseCommit, attributionSource: "unknown" }]);
+    repo.upsertMany([{ ...baseCommit, attributionSource: "correlated", attributionConfidence: "low" }]);
     expect(repo.all()).toHaveLength(1);
+    const stored = repo.all()[0]!;
+    expect(stored.attributionSource).toBe("correlated");
+    expect(stored.attributionConfidence).toBe("low");
+  });
+
+  it("preserves explicit attribution across re-evaluation", () => {
+    // BUG #1 regression: an explicit trailer in the message is a
+    // factual claim. Correlation must never overwrite it with
+    // "correlated" / "low".
+    const repo = new GitCommitRepository(db);
+    const explicit: GitCommitRecord = {
+      hash: "exp",
+      repo: "/tmp/r",
+      author: "A",
+      authorEmail: null,
+      ts: 100,
+      message: "fix\n\nCo-Authored-By: Codex <noreply@openai.com>",
+      insertions: 1,
+      deletions: 0,
+      filesChanged: 1,
+      attributionSource: "explicit",
+      attributionConfidence: "high",
+      attributionAlgorithmVersion: 2,
+    };
+    repo.upsertMany([explicit]);
+    // Simulate a correlation pass that would mark this commit as
+    // "correlated" / "low" if it weren't for the explicit-trailer
+    // protection.
+    repo.upsertMany([{ ...explicit, attributionSource: "correlated", attributionConfidence: "low" }]);
+    const stored = repo.all()[0]!;
+    expect(stored.attributionSource).toBe("explicit");
+    expect(stored.attributionConfidence).toBe("high");
   });
 });
 

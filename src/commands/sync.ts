@@ -4,22 +4,57 @@ import { ingestTranscripts } from "../services/ingest.js";
 import { ingestGitActivity } from "../services/git-ingest.js";
 import { CODEX_SESSIONS_DIR } from "../core/paths.js";
 import { withSpinner } from "../ui/spinner.js";
-import { good, subtle, warn } from "../ui/theme.js";
+import { good, subtle, warn, bad } from "../ui/theme.js";
 
 export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
   const projectsDir = config.codexProjectsDir || CODEX_SESSIONS_DIR;
 
   const ingestResult = await withSpinner("Scanning Codex session transcripts", () =>
-    ingestTranscripts(db, { projectsDir, maxAgeDays: config.ingest.maxAgeDays, sourceLabel: "you" })
+    ingestTranscripts(db, {
+      projectsDir,
+      maxAgeDays: config.ingest.maxAgeDays,
+      sourceLabel: "you",
+      reconcileDeletions: true,
+    })
   );
 
-  console.log(
+  // BUG #6 / #11 / #12: surface every per-file outcome and every data
+  // quality signal the ingester produced. The bare "ingested / skipped"
+  // line hid everything else.
+  const lines: string[] = [];
+  lines.push(
     good(
-      `  ${ingestResult.filesIngested} file(s) ingested, ${ingestResult.filesSkipped} unchanged, ` +
+      `  ${ingestResult.filesIngested} file(s) ingested, ${ingestResult.filesUnchanged} unchanged, ` +
         `${ingestResult.sessionsUpserted} session(s), ${ingestResult.toolCallsInserted} tool call(s) ` +
         `(${ingestResult.durationMs}ms)`
     )
   );
+  if (ingestResult.filesSkipped > 0) {
+    lines.push(subtle(`  ${ingestResult.filesSkipped} file(s) skipped (older than maxAgeDays).`));
+  }
+  if (ingestResult.filesDeleted > 0) {
+    lines.push(subtle(`  ${ingestResult.filesDeleted} file(s) deleted from disk since last sync (rows cleared).`));
+  }
+  if (ingestResult.sessionsRejected > 0) {
+    lines.push(warn(`  ${ingestResult.sessionsRejected} file(s) had no usable session_meta and were skipped.`));
+  }
+  if (ingestResult.totalLinesMalformed > 0) {
+    lines.push(
+      warn(
+        `  ${ingestResult.totalLinesMalformed} malformed JSON line(s) skipped (of ${ingestResult.totalLinesScanned}).`
+      )
+    );
+  }
+  if (ingestResult.failures.length > 0) {
+    lines.push(bad(`  ${ingestResult.failures.length} file(s) failed to ingest:`));
+    for (const f of ingestResult.failures.slice(0, 5)) {
+      lines.push(bad(`    - ${f.path}: ${f.reason}`));
+    }
+    if (ingestResult.failures.length > 5) {
+      lines.push(bad(`    … and ${ingestResult.failures.length - 5} more.`));
+    }
+  }
+  for (const line of lines) console.log(line);
 
   for (const member of config.team.members) {
     if (!member.codexProjectsDir) {
@@ -31,14 +66,18 @@ export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
         projectsDir: member.codexProjectsDir,
         maxAgeDays: config.ingest.maxAgeDays,
         sourceLabel: member.name,
+        reconcileDeletions: true,
       })
     );
     console.log(
       good(
-        `  ${member.name}: ${memberResult.filesIngested} file(s) ingested, ${memberResult.filesSkipped} unchanged, ` +
+        `  ${member.name}: ${memberResult.filesIngested} file(s) ingested, ${memberResult.filesUnchanged} unchanged, ` +
           `${memberResult.sessionsUpserted} session(s)`
       )
     );
+    if (memberResult.failures.length > 0) {
+      console.log(bad(`  ${member.name}: ${memberResult.failures.length} file(s) failed to ingest.`));
+    }
   }
 
   if (config.gitRepos.length === 0) {

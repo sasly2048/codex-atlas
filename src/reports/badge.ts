@@ -4,12 +4,15 @@ import { computeCurrentStreak } from "../analytics/forecast.js";
 /** Consolidates: cc-stats-badge — a shields.io-style SVG badge for a
  * GitHub README showing streak/hours/autonomy at a glance. Self-contained
  * SVG, no external image service involved. */
-export function renderStatsBadge(data: ReportData, autonomyRate: number): string {
+export function renderStatsBadge(data: ReportData, assistantTurnRatio: number): string {
   const streak = computeCurrentStreak(data.sessions);
   const label = "codex";
+  // BUG #21 — the badge used to say "% autonomous" but the figure is
+  // actually "assistant turns / total turns", which is a different
+  // thing. Use a label that matches the data.
   const message = `${streak}d streak · ${data.sessionStats.totalHours.toFixed(0)}h · ${(
-    autonomyRate * 100
-  ).toFixed(0)}% autonomous`;
+    assistantTurnRatio * 100
+  ).toFixed(0)}% assistant turns`;
 
   const labelWidth = 11 * label.length + 20;
   const messageWidth = 7 * message.length + 20;

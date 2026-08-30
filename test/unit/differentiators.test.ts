@@ -35,6 +35,8 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
     errorCount: 0,
     model: null,
     subagentCount: 0,
+    subagentsMaxConcurrent: 0,
+    subagentsCompleted: 0,
     thinkingBlockCount: 0,
     compactionCount: 0,
     cacheReadTokens: 0,
@@ -59,6 +61,8 @@ function call(overrides: Partial<ToolCallRecord>): ToolCallRecord {
     filePath: null,
     command: null,
     sizeDelta: null,
+    isIncomplete: false,
+    isOrphaned: false,
     ...overrides,
   };
 }
@@ -216,7 +220,7 @@ describe("export renderers", () => {
     migrate(db);
     const sessionRepo = new SessionRepository(db);
     const toolCallRepo = new ToolCallRepository(db);
-    sessionRepo.upsert(session({ id: "1", durationMs: 3_600_000 }));
+    sessionRepo.upsert(session({ id: "1", durationMs: 3_600_000, projectKey: "/tmp/demo" }));
     toolCallRepo.insertMany([call({ sessionId: "1" })]);
     return buildReportData(db, DEFAULT_CONFIG, 0, "All time");
   }

@@ -10,7 +10,16 @@ export interface GitActivityReport {
   totalInsertions: number;
   totalDeletions: number;
   totalFilesChanged: number;
+  /** Total commits with `attribution_source` of "explicit" or
+   * "correlated". Does NOT include "unknown" or "inferred" — see
+   * BUG #1. */
   aiAttributedCommits: number;
+  /** Commits with `attribution_source = "explicit"` (high confidence,
+   * factual claim in the commit message). */
+  aiAttributedCommitsExplicit: number;
+  /** Commits with `attribution_source = "correlated"` (low confidence,
+   * timestamp heuristic only). */
+  aiAttributedCommitsCorrelated: number;
   ghostDays: string[];
   weeklyCollabTrend: { week: string; commits: number; ccHours: number; commitsPerHour: number }[];
   weeklyProjectSpread: { week: string; distinctProjects: number }[];
@@ -50,7 +59,15 @@ export function computeGitActivityReport(
     totalInsertions: sum(commits.map((c) => c.insertions)),
     totalDeletions: sum(commits.map((c) => c.deletions)),
     totalFilesChanged: sum(commits.map((c) => c.filesChanged)),
-    aiAttributedCommits: commits.filter((c) => c.isAiAttributed).length,
+    // BUG #1: separate explicit from correlated so the report
+    // can show the trust level. `explicit` = high confidence;
+    // `correlated` = low confidence; `inferred`/`unknown` = not
+    // counted as "AI attributed".
+    aiAttributedCommits: commits.filter(
+      (c) => c.attributionSource === "explicit" || c.attributionSource === "correlated"
+    ).length,
+    aiAttributedCommitsExplicit: commits.filter((c) => c.attributionSource === "explicit").length,
+    aiAttributedCommitsCorrelated: commits.filter((c) => c.attributionSource === "correlated").length,
     ghostDays: findGhostDays(commits, sessions),
     weeklyCollabTrend,
     weeklyProjectSpread,

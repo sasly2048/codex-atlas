@@ -104,7 +104,7 @@ export function generateBadge(db: Db, config: ToolkitConfig): void {
   const toolCalls = new ToolCallRepository(db).all();
   const data = buildReportData(db, config, 0, "All time");
   const collab = computeCollaborationReport(sessions, toolCalls);
-  const svg = renderStatsBadge(data, collab.autonomyRate);
+  const svg = renderStatsBadge(data, collab.assistantTurnRatio);
 
   const outputDir = config.reports.outputDir || REPORTS_DIR;
   fs.mkdirSync(outputDir, { recursive: true });

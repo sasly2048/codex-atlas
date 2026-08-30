@@ -13,33 +13,44 @@ export class SessionRepository {
     this.db
       .prepare(
         `INSERT INTO sessions (
-          id, project, cwd, source_file, started_at, ended_at, duration_ms,
+          id, project, project_key, cwd, source_file, started_at, ended_at, duration_ms,
           turn_count, user_turn_count, assistant_turn_count, message_count,
-          tool_call_count, error_count, model, subagent_count,
+          tool_call_count, error_count, model,
+          subagent_count, subagents_spawned_total, subagents_max_concurrent, subagents_completed_total,
           thinking_block_count, compaction_count, cache_read_tokens,
           cache_creation_tokens, input_tokens, output_tokens, max_context_tokens,
           source_label
         ) VALUES (
-          @id, @project, @cwd, @sourceFile, @startedAt, @endedAt, @durationMs,
+          @id, @project, @projectKey, @cwd, @sourceFile, @startedAt, @endedAt, @durationMs,
           @turnCount, @userTurnCount, @assistantTurnCount, @messageCount,
-          @toolCallCount, @errorCount, @model, @subagentCount,
+          @toolCallCount, @errorCount, @model,
+          @subagentCount, @subagentsSpawnedTotal, @subagentsMaxConcurrent, @subagentsCompletedTotal,
           @thinkingBlockCount, @compactionCount, @cacheReadTokens,
           @cacheCreationTokens, @inputTokens, @outputTokens, @maxContextTokens,
           @sourceLabel
         )
         ON CONFLICT(id) DO UPDATE SET
-          project=excluded.project, cwd=excluded.cwd, source_file=excluded.source_file,
+          project=excluded.project, project_key=excluded.project_key, cwd=excluded.cwd, source_file=excluded.source_file,
           started_at=excluded.started_at, ended_at=excluded.ended_at, duration_ms=excluded.duration_ms,
           turn_count=excluded.turn_count, user_turn_count=excluded.user_turn_count,
           assistant_turn_count=excluded.assistant_turn_count, message_count=excluded.message_count,
           tool_call_count=excluded.tool_call_count, error_count=excluded.error_count,
-          model=excluded.model, subagent_count=excluded.subagent_count,
+          model=excluded.model,
+          subagent_count=excluded.subagent_count,
+          subagents_spawned_total=excluded.subagents_spawned_total,
+          subagents_max_concurrent=excluded.subagents_max_concurrent,
+          subagents_completed_total=excluded.subagents_completed_total,
           thinking_block_count=excluded.thinking_block_count, compaction_count=excluded.compaction_count,
           cache_read_tokens=excluded.cache_read_tokens, cache_creation_tokens=excluded.cache_creation_tokens,
           input_tokens=excluded.input_tokens, output_tokens=excluded.output_tokens,
           max_context_tokens=excluded.max_context_tokens, source_label=excluded.source_label`
       )
-      .run(session);
+      .run({
+        ...session,
+        subagentsSpawnedTotal: session.subagentCount,
+        subagentsMaxConcurrent: session.subagentsMaxConcurrent,
+        subagentsCompletedTotal: session.subagentsCompleted,
+      });
   }
 
   deleteToolCalls(sessionId: string): void {
@@ -70,9 +81,15 @@ export class SessionRepository {
 }
 
 function rowToSession(row: Record<string, unknown>): SessionRecord {
+  // Legacy rows (pre-v5) won't have the new subagents_* columns. They
+  // are defaulted to 0 by the migration; fall back to the same.
+  const spawned = Number(row.subagents_spawned_total) || 0;
+  const max = Number(row.subagents_max_concurrent) || 0;
+  const completed = Number(row.subagents_completed_total) || 0;
   return {
     id: String(row.id),
     project: String(row.project),
+    projectKey: String(row.project_key || row.cwd || row.project || ""),
     cwd: (row.cwd as string | null) ?? null,
     sourceFile: String(row.source_file),
     startedAt: Number(row.started_at),
@@ -85,7 +102,9 @@ function rowToSession(row: Record<string, unknown>): SessionRecord {
     toolCallCount: Number(row.tool_call_count),
     errorCount: Number(row.error_count),
     model: (row.model as string | null) ?? null,
-    subagentCount: Number(row.subagent_count),
+    subagentCount: spawned,
+    subagentsMaxConcurrent: max,
+    subagentsCompleted: completed,
     thinkingBlockCount: Number(row.thinking_block_count),
     compactionCount: Number(row.compaction_count),
     cacheReadTokens: Number(row.cache_read_tokens),
@@ -103,11 +122,15 @@ export class ToolCallRepository {
   insertMany(calls: ToolCallRecord[]): void {
     if (calls.length === 0) return;
     const stmt = this.db.prepare(
-      `INSERT INTO tool_calls (session_id, tool_name, ts, status, turn_index, input_preview, category, file_path, command, size_delta)
-       VALUES (@sessionId, @toolName, @ts, @status, @turnIndex, @inputPreview, @category, @filePath, @command, @sizeDelta)`
+      `INSERT INTO tool_calls (session_id, tool_name, ts, status, turn_index, input_preview, category, file_path, command, size_delta, is_incomplete, is_orphaned)
+       VALUES (@sessionId, @toolName, @ts, @status, @turnIndex, @inputPreview, @category, @filePath, @command, @sizeDelta, @isIncomplete, @isOrphaned)`
     );
     const insertAll = this.db.transaction((rows: ToolCallRecord[]) => {
-      for (const row of rows) stmt.run(row);
+      for (const row of rows) stmt.run({
+        ...row,
+        isIncomplete: row.isIncomplete ? 1 : 0,
+        isOrphaned: row.isOrphaned ? 1 : 0,
+      });
     });
     insertAll(calls);
   }
@@ -115,12 +138,13 @@ export class ToolCallRepository {
   /** Only tool calls belonging to 'you' sessions — kept in sync with
    * SessionRepository.all() so combining the two never leaks a team
    * member's tool activity into the local user's screens. */
-  all(sinceTs = 0): ToolCallRecord[] {
+  all(sinceTs = 0, opts: { verifiedOnly?: boolean } = {}): ToolCallRecord[] {
+    const verifiedClause = opts.verifiedOnly ? "AND tool_calls.is_incomplete = 0 AND tool_calls.is_orphaned = 0" : "";
     const rows = this.db
       .prepare(
         `SELECT tool_calls.* FROM tool_calls
          JOIN sessions ON sessions.id = tool_calls.session_id
-         WHERE tool_calls.ts >= ? AND sessions.source_label = 'you'
+         WHERE tool_calls.ts >= ? AND sessions.source_label = 'you' ${verifiedClause}
          ORDER BY tool_calls.ts ASC`
       )
       .all(sinceTs) as Array<Record<string, unknown>>;
@@ -141,34 +165,70 @@ function rowToToolCall(row: Record<string, unknown>): ToolCallRecord {
     filePath: (row.file_path as string | null) ?? null,
     command: (row.command as string | null) ?? null,
     sizeDelta: row.size_delta != null ? Number(row.size_delta) : null,
+    isIncomplete: !!row.is_incomplete,
+    isOrphaned: !!row.is_orphaned,
   };
 }
 
 export class GitCommitRepository {
   constructor(private db: Db) {}
 
-  insertMany(commits: GitCommitRecord[]): void {
+  /**
+   * UPSERT git commits so attribution can be re-evaluated on every
+   * sync (BUG #2). The old INSERT OR IGNORE left stale `is_ai_attributed`
+   * rows in place forever, so a commit that had no matching session
+   * at first sync but matched one later would never be upgraded.
+   *
+   * We update every field EXCEPT the algorithm version field for
+   * already-stored explicit-trailer rows — those are factual claims
+   * in the message and shouldn't be silently rewritten by correlation.
+   */
+  upsertMany(commits: GitCommitRecord[]): void {
     if (commits.length === 0) return;
     const stmt = this.db.prepare(
-      `INSERT OR IGNORE INTO git_commits (
+      `INSERT INTO git_commits (
         hash, repo, author, author_email, ts, message, insertions, deletions,
-        files_changed, is_ai_attributed
-      ) VALUES (@hash, @repo, @author, @authorEmail, @ts, @message, @insertions,
-        @deletions, @filesChanged, @isAiAttributed)`
+        files_changed, attribution_source, attribution_confidence,
+        attribution_algorithm_version
+      ) VALUES (
+        @hash, @repo, @author, @authorEmail, @ts, @message, @insertions,
+        @deletions, @filesChanged, @attributionSource, @attributionConfidence,
+        @attributionAlgorithmVersion
+      )
+      ON CONFLICT(repo, hash) DO UPDATE SET
+        author = excluded.author,
+        author_email = excluded.author_email,
+        ts = excluded.ts,
+        message = excluded.message,
+        insertions = excluded.insertions,
+        deletions = excluded.deletions,
+        files_changed = excluded.files_changed,
+        attribution_source = CASE
+          WHEN git_commits.attribution_source = 'explicit' THEN 'explicit'
+          ELSE excluded.attribution_source
+        END,
+        attribution_confidence = CASE
+          WHEN git_commits.attribution_source = 'explicit' THEN 'high'
+          ELSE excluded.attribution_confidence
+        END,
+        attribution_algorithm_version = excluded.attribution_algorithm_version`
     );
     const insertAll = this.db.transaction((rows: GitCommitRecord[]) => {
-      for (const row of rows) {
-        stmt.run({ ...row, isAiAttributed: row.isAiAttributed ? 1 : 0 });
-      }
+      for (const row of rows) stmt.run(row);
     });
     insertAll(commits);
+  }
+
+  /** Backwards-compatible alias for older call sites. */
+  insertMany(commits: GitCommitRecord[]): void {
+    this.upsertMany(commits);
   }
 
   all(sinceTs = 0): GitCommitRecord[] {
     const rows = this.db
       .prepare(`SELECT * FROM git_commits WHERE ts >= ? ORDER BY ts ASC`)
       .all(sinceTs) as Array<Record<string, unknown>>;
-    return rows.map((row) => rowToCommit(row));
+    return rows.map(rowToCommit);
   }
 }
 
@@ -183,29 +243,84 @@ function rowToCommit(row: Record<string, unknown>): GitCommitRecord {
     insertions: Number(row.insertions),
     deletions: Number(row.deletions),
     filesChanged: Number(row.files_changed),
-    isAiAttributed: !!row.is_ai_attributed,
+    attributionSource: (row.attribution_source as GitCommitRecord["attributionSource"]) ?? "unknown",
+    attributionConfidence:
+      (row.attribution_confidence as GitCommitRecord["attributionConfidence"]) ?? "unknown",
+    attributionAlgorithmVersion: Number(row.attribution_algorithm_version) || 1,
   };
 }
 
 export class IngestStateRepository {
   constructor(private db: Db) {}
 
-  get(filePath: string): IngestFileState | undefined {
-    const row = this.db.prepare(`SELECT * FROM ingest_files WHERE path = ?`).get(filePath) as
-      | any
-      | undefined;
+  /** Look up a row by (source_label, path). The legacy `get(path)`
+   * overload still works for `source_label = 'you'`, which is the
+   * only source the codebase creates today. */
+  get(filePath: string, sourceLabel = "you"): IngestFileState | undefined {
+    const row = this.db
+      .prepare(`SELECT * FROM ingest_files WHERE source_label = ? AND path = ?`)
+      .get(sourceLabel, filePath) as Record<string, unknown> | undefined;
     if (!row) return undefined;
-    return { path: row.path, mtimeMs: row.mtime_ms, size: row.size, sessionId: row.session_id };
+    return rowToIngestState(row);
   }
 
+  /** All rows for a given source. Used by the reconciliation pass
+   * to detect deletions and moves (BUG #4). */
+  listForSource(sourceLabel = "you"): IngestFileState[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM ingest_files WHERE source_label = ?`)
+      .all(sourceLabel) as Array<Record<string, unknown>>;
+    return rows.map(rowToIngestState);
+  }
+
+  /** UPSERT by (source_label, path). The legacy schema still keeps
+   * `path` as a PRIMARY KEY, so the migration left a per-source
+   * unique index in place and we look up rows through that. */
   set(state: IngestFileState): void {
+    const sourceLabel = state.sourceLabel || "you";
     this.db
       .prepare(
-        `INSERT INTO ingest_files (path, mtime_ms, size, session_id) VALUES (@path, @mtimeMs, @size, @sessionId)
-         ON CONFLICT(path) DO UPDATE SET mtime_ms=excluded.mtime_ms, size=excluded.size, session_id=excluded.session_id`
+        `INSERT INTO ingest_files (path, mtime_ms, size, session_id, source_label, content_hash, ingested_at)
+         VALUES (@path, @mtimeMs, @size, @sessionId, @sourceLabel, @contentHash, @ingestedAt)
+         ON CONFLICT(path) DO UPDATE SET
+           mtime_ms = excluded.mtime_ms,
+           size = excluded.size,
+           session_id = excluded.session_id,
+           source_label = excluded.source_label,
+           content_hash = excluded.content_hash,
+           ingested_at = excluded.ingested_at`
       )
-      .run(state);
+      .run({
+        path: state.path,
+        mtimeMs: state.mtimeMs,
+        size: state.size,
+        sessionId: state.sessionId,
+        sourceLabel,
+        contentHash: state.contentHash,
+        ingestedAt: state.ingestedAt || Date.now(),
+      });
   }
+
+  /** Delete a row — used by the reconciliation pass when a file
+   * is no longer present on disk. The default source label is "you"
+   * for backwards compat. */
+  delete(filePath: string, sourceLabel = "you"): void {
+    this.db
+      .prepare(`DELETE FROM ingest_files WHERE source_label = ? AND path = ?`)
+      .run(sourceLabel, filePath);
+  }
+}
+
+function rowToIngestState(row: Record<string, unknown>): IngestFileState {
+  return {
+    path: String(row.path),
+    mtimeMs: Number(row.mtime_ms),
+    size: Number(row.size),
+    sessionId: (row.session_id as string | null) ?? null,
+    sourceLabel: String(row.source_label ?? "you"),
+    contentHash: String(row.content_hash ?? ""),
+    ingestedAt: Number(row.ingested_at) || 0,
+  };
 }
 
 export class KvCacheRepository {

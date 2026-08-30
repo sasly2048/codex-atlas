@@ -68,7 +68,7 @@ export function showDashboard(db: Db, config: ToolkitConfig): void {
         ["Commits", num(gitActivity.totalCommits)],
         ["Ghost days", gitActivity.ghostDays.length > 0 ? warn(String(gitActivity.ghostDays.length)) : good("0")],
         ["Burnout risk", riskColor(burnout.riskLevel)],
-        ["Estimated cost", gold(`$${cost.actualCostUsd.toFixed(2)}`)],
+        ["Estimated cost", gold(`$${cost.estimatedCostUsd.toFixed(2)}`)],
         ["Tool calls", num(toolCalls.length)],
       ]),
       { title: "📊 Dashboard", color: "magenta" }
@@ -266,7 +266,7 @@ export function showCost(db: Db): void {
   console.log(subtle(report.ratesNote));
   console.log(
     renderKeyValueTable([
-      ["Estimated cost", `$${report.actualCostUsd.toFixed(2)}`],
+      ["Estimated cost", `$${report.estimatedCostUsd.toFixed(2)}`],
       ["Cost without cache", `$${report.costWithoutCacheUsd.toFixed(2)}`],
       ["Cache savings", `$${report.cacheSavingsUsd.toFixed(2)}`],
       ["Cache hit ratio", `${(report.cacheHitRatio * 100).toFixed(1)}%`],
@@ -341,18 +341,28 @@ export function showCollaboration(db: Db): void {
   const report = computeCollaborationReport(sessions, toolCalls);
 
   console.log(heading("\nHuman / AI Collaboration"));
+  // BUG #21: the old "Autonomy rate" line implied autonomy, but the
+  // metric was just "assistant_turns / total_turns". The new label
+  // is honest. Web search/fetch rows are removed because Codex doesn't
+  // emit those tools (BUG #24, #25).
   console.log(
     renderKeyValueTable([
-      ["Autonomy rate", `${(report.autonomyRate * 100).toFixed(0)}%`],
+      ["Assistant-turn ratio (BUG #21)", `${(report.assistantTurnRatio * 100).toFixed(0)}%`],
       ["Pure-autonomous sessions", `${(report.pureAutonomousSessionRate * 100).toFixed(0)}%`],
       ["Avg check-ins/session", report.avgUserCheckinsPerSession.toFixed(1)],
-      ["Median minutes between check-ins", report.medianMinutesBetweenCheckins.toFixed(1)],
+      [
+        "Median min between user messages",
+        `${report.userInterventionGapMedianMinutes.toFixed(1)} (${report.userInterventionGapIsFromTimestamps ? "real timestamps" : "approximated"})`,
+      ],
       ["Subagent adoption", `${(report.subagentAdoptionRate * 100).toFixed(0)}%`],
       ["Avg subagents/session", report.avgSubagentsPerSession.toFixed(2)],
-      ["Task/Todo tool usage", `${(report.taskToolUsageRate * 100).toFixed(0)}%`],
-      ["Plan mode adoption", `${(report.planModeAdoptionRate * 100).toFixed(0)}%`],
-      ["Web search usage", `${(report.webSearchSessionRate * 100).toFixed(0)}%`],
-      ["Web fetch usage", `${(report.webFetchSessionRate * 100).toFixed(0)}%`],
+      ["Avg max-concurrent subagents", report.subagentsMaxConcurrentAvg.toFixed(2)],
+      ["Subagent completion rate", `${(report.subagentsCompletionRate * 100).toFixed(0)}%`],
+      ["update_plan adoption (Codex plan)", `${(report.planAdoptionRate * 100).toFixed(0)}%`],
+      ["Avg update_plan calls/session (using)", report.avgUpdatePlanCallsPerSession.toFixed(2)],
+      ["Avg update_plan calls (all sessions)", report.avgUpdatePlanCallsAcrossAllSessions.toFixed(2)],
+      ["shell_command adoption", `${(report.shellSessionRate * 100).toFixed(0)}%`],
+      ["Avg shell_command calls/session", report.shellCallsPerSession.toFixed(2)],
     ])
   );
 }

@@ -20,8 +20,22 @@ export interface CostReport {
   totalOutputTokens: number;
   totalCacheReadTokens: number;
   totalCacheCreationTokens: number;
-  cacheHitRatio: number; // cacheRead / (cacheRead + input)
-  actualCostUsd: number;
+  /**
+   * BUG #28 — defined as: cache_read / (cache_read + input).
+   * Of all "could-have-been-input" tokens, what fraction did the
+   * cache serve. NOT a per-request hit ratio (Codex doesn't surface
+   * those); it's the closest meaningful proxy the transcript
+   * exposes.
+   */
+  promptCacheCoverageRatio: number;
+  /** BUG #28 — alias for `promptCacheCoverageRatio`, kept for callers
+   * that still use the old name. The two fields always carry the
+   * same value. */
+  cacheHitRatio: number;
+  /**
+   * BUG #26 — renamed from `actualCostUsd`. The figure is computed
+   * from a single blended rate and is not a billing statement. */
+  estimatedCostUsd: number;
   costWithoutCacheUsd: number;
   cacheSavingsUsd: number;
   projectedMonthEndCostUsd: number;
@@ -35,7 +49,10 @@ export function computeCostReport(sessions: SessionRecord[], now = Date.now()): 
   const totalCacheCreationTokens = sum(sessions.map((s) => s.cacheCreationTokens));
 
   const toMtok = (tokens: number) => tokens / 1_000_000;
-  const actualCostUsd =
+  // BUG #26 — the figure we report is an estimate, not actual
+  // billing. Single blended rate across all sessions; the field
+  // name now says so.
+  const estimatedCostUsd =
     toMtok(totalInputTokens) * ILLUSTRATIVE_RATES_PER_MTOK.input +
     toMtok(totalOutputTokens) * ILLUSTRATIVE_RATES_PER_MTOK.output +
     toMtok(totalCacheCreationTokens) * ILLUSTRATIVE_RATES_PER_MTOK.cacheWrite +
@@ -46,7 +63,11 @@ export function computeCostReport(sessions: SessionRecord[], now = Date.now()): 
       ILLUSTRATIVE_RATES_PER_MTOK.input +
     toMtok(totalOutputTokens) * ILLUSTRATIVE_RATES_PER_MTOK.output;
 
-  const cacheHitRatio =
+  // BUG #28 — of all "could have been input" tokens, what fraction
+  // did the cache serve? This is NOT a per-request hit ratio (Codex
+  // doesn't surface those); it's the closest meaningful proxy the
+  // token totals expose.
+  const promptCacheCoverageRatio =
     totalCacheReadTokens + totalInputTokens === 0
       ? 0
       : totalCacheReadTokens / (totalCacheReadTokens + totalInputTokens);
@@ -58,10 +79,13 @@ export function computeCostReport(sessions: SessionRecord[], now = Date.now()): 
     totalOutputTokens,
     totalCacheReadTokens,
     totalCacheCreationTokens,
-    cacheHitRatio,
-    actualCostUsd,
+    // BUG #28 — primary name. The legacy `cacheHitRatio` field is
+    // also exported for back-compat.
+    promptCacheCoverageRatio,
+    cacheHitRatio: promptCacheCoverageRatio,
+    estimatedCostUsd,
     costWithoutCacheUsd,
-    cacheSavingsUsd: Math.max(0, costWithoutCacheUsd - actualCostUsd),
+    cacheSavingsUsd: Math.max(0, costWithoutCacheUsd - estimatedCostUsd),
     projectedMonthEndCostUsd,
     ratesNote:
       "Illustrative blended rate (not model- or date-specific); see docs for how to override.",

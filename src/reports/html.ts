@@ -57,7 +57,7 @@ export function renderHtmlReport(data: ReportData): string {
 
 <h2>Cost &amp; Cache</h2>
 <table>${rows([
-    ["Estimated cost", `$${data.cost.actualCostUsd.toFixed(2)}`],
+    ["Estimated cost", `$${data.cost.estimatedCostUsd.toFixed(2)}`],
     ["Cache savings", `$${data.cost.cacheSavingsUsd.toFixed(2)}`],
     ["Cache hit ratio", `${(data.cost.cacheHitRatio * 100).toFixed(1)}%`],
   ])}</table>

@@ -58,7 +58,7 @@ export function renderMarkdownReport(data: ReportData): string {
 
   lines.push("## Cost & Cache");
   lines.push("");
-  lines.push(`- Estimated cost: $${data.cost.actualCostUsd.toFixed(2)} (${data.cost.ratesNote})`);
+  lines.push(`- Estimated cost: $${data.cost.estimatedCostUsd.toFixed(2)} (${data.cost.ratesNote})`);
   lines.push(`- Estimated cache savings: $${data.cost.cacheSavingsUsd.toFixed(2)}`);
   lines.push(`- Cache hit ratio: ${(data.cost.cacheHitRatio * 100).toFixed(1)}%`);
   lines.push("");

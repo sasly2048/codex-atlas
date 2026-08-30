@@ -23,6 +23,8 @@ function session(overrides: Partial<SessionRecord>): SessionRecord {
     errorCount: 0,
     model: null,
     subagentCount: 0,
+    subagentsMaxConcurrent: 0,
+    subagentsCompleted: 0,
     thinkingBlockCount: 0,
     compactionCount: 0,
     cacheReadTokens: 0,
@@ -145,6 +147,22 @@ describe("computeCurrentStreak", () => {
     const sessions = [session({ startedAt: now - 3 * DAY })];
     expect(computeCurrentStreak(sessions, now)).toBe(0);
   });
+
+  it("walks by calendar day across a spring-forward DST boundary (BUG #32)", () => {
+    // March 8, 2026 is the US spring-forward day. A session at 02:30
+    // (which doesn't exist) is recorded as 03:30 instead. Both
+    // 2026-03-07 and 2026-03-08 are in the active set; on the day
+    // after DST we should still count both.
+    const dstDay = Date.parse("2026-03-08T03:30:00.000Z");
+    const beforeDst = Date.parse("2026-03-07T12:00:00.000Z");
+    const afterDst = Date.parse("2026-03-09T12:00:00.000Z");
+    expect(
+      computeCurrentStreak(
+        [session({ startedAt: dstDay }), session({ startedAt: beforeDst })],
+        afterDst
+      )
+    ).toBe(2);
+  });
 });
 
 describe("computeCostReport", () => {
@@ -154,6 +172,6 @@ describe("computeCostReport", () => {
     ];
     const report = computeCostReport(sessions);
     expect(report.cacheSavingsUsd).toBeGreaterThan(0);
-    expect(report.costWithoutCacheUsd).toBeGreaterThan(report.actualCostUsd);
+    expect(report.costWithoutCacheUsd).toBeGreaterThan(report.estimatedCostUsd);
   });
 });

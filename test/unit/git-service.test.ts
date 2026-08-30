@@ -26,6 +26,8 @@ function fakeSession(overrides: Partial<SessionRecord>): SessionRecord {
     errorCount: 0,
     model: null,
     subagentCount: 0,
+    subagentsMaxConcurrent: 0,
+    subagentsCompleted: 0,
     thinkingBlockCount: 0,
     compactionCount: 0,
     cacheReadTokens: 0,
@@ -49,7 +51,9 @@ function fakeCommit(overrides: Partial<GitCommitRecord>): GitCommitRecord {
     insertions: 0,
     deletions: 0,
     filesChanged: 0,
-    isAiAttributed: false,
+    attributionSource: "unknown",
+    attributionConfidence: "unknown",
+    attributionAlgorithmVersion: 1,
     ...overrides,
   };
 }
@@ -110,46 +114,94 @@ describe("parseGitLog", () => {
 });
 
 describe("correlateCommitsWithSessions", () => {
-  it("marks a commit AI-attributed if it falls within a session window", () => {
+  it("marks a commit 'correlated' with low confidence if it falls within a session window", () => {
     const sessions = [fakeSession({ startedAt: 1000, endedAt: 2000 })];
-    const commits = [fakeCommit({ ts: 1500, isAiAttributed: false })];
+    const commits = [fakeCommit({ ts: 1500 })];
     const result = correlateCommitsWithSessions(commits, sessions);
-    expect(result[0]!.isAiAttributed).toBe(true);
+    expect(result[0]!.attributionSource).toBe("correlated");
+    expect(result[0]!.attributionConfidence).toBe("low");
   });
 
-  it("leaves a commit outside any session window and without trailer as not attributed", () => {
+  it("leaves a commit outside any session window as 'unknown'", () => {
     const sessions = [fakeSession({ startedAt: 1000, endedAt: 2000 })];
-    const commits = [fakeCommit({ ts: 999_999, isAiAttributed: false })];
+    const commits = [fakeCommit({ ts: 999_999 })];
     const result = correlateCommitsWithSessions(commits, sessions);
-    expect(result[0]!.isAiAttributed).toBe(false);
+    expect(result[0]!.attributionSource).toBe("unknown");
+    expect(result[0]!.attributionConfidence).toBe("unknown");
   });
 
-  it("preserves message-based attribution even outside any session window", () => {
-    const sessions: SessionRecord[] = [];
-    const commits = [fakeCommit({ ts: 5000, isAiAttributed: true })];
+  it("preserves explicit attribution even when correlation also applies", () => {
+    // BUG #1 regression: an explicit trailer in the commit message is
+    // a stronger signal than a timestamp correlation. The correlatator
+    // must not downgrade it.
+    const sessions = [fakeSession({ startedAt: 1000, endedAt: 2000 })];
+    const commits = [
+      fakeCommit({
+        ts: 1500,
+        message: "fix\n\nCo-Authored-By: Codex <noreply@openai.com>",
+        attributionSource: "explicit",
+        attributionConfidence: "high",
+      }),
+    ];
     const result = correlateCommitsWithSessions(commits, sessions);
-    expect(result[0]!.isAiAttributed).toBe(true);
+    expect(result[0]!.attributionSource).toBe("explicit");
+    expect(result[0]!.attributionConfidence).toBe("high");
+  });
+
+  it("downgrades 'correlated' back to 'unknown' when a session is deleted (BUG #20)", () => {
+    // A commit that was correlated against a session window should
+    // become 'unknown' if the session is no longer present. The
+    // function must not preserve a stale 'correlated' value when no
+    // session matches anymore.
+    const beforeSessions = [fakeSession({ startedAt: 1000, endedAt: 2000 })];
+    const commits = [fakeCommit({ ts: 1500 })];
+    const first = correlateCommitsWithSessions(commits, beforeSessions);
+    expect(first[0]!.attributionSource).toBe("correlated");
+
+    const afterSessions: SessionRecord[] = [];
+    const second = correlateCommitsWithSessions(first, afterSessions);
+    expect(second[0]!.attributionSource).toBe("unknown");
+  });
+
+  it("completes in O(commits + sessions) for large inputs (BUG #17)", () => {
+    // Smoke-test: 10,000 commits against 10,000 sessions should finish
+    // in well under a second on any modern machine. If a regression
+    // accidentally drops us back to O(n*m) this will spike.
+    const sessions = Array.from({ length: 10_000 }, (_, i) =>
+      fakeSession({ id: `s${i}`, startedAt: i * 1000, endedAt: i * 1000 + 500 })
+    );
+    const commits = Array.from({ length: 10_000 }, (_, i) => fakeCommit({ hash: `c${i}`, ts: i * 1000 + 200 }));
+    const start = Date.now();
+    correlateCommitsWithSessions(commits, sessions);
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeLessThan(500);
   });
 });
 
 describe("findGhostDays", () => {
-  it("flags a day with an AI-attributed commit but no session that day", () => {
+  it("flags a day with an AI-attributed commit (explicit or correlated) but no session that day", () => {
     const day = new Date("2026-02-01T12:00:00.000Z").getTime();
-    const commits = [fakeCommit({ ts: day, isAiAttributed: true })];
+    const commits = [fakeCommit({ ts: day, attributionSource: "explicit", attributionConfidence: "high" })];
     const sessions: SessionRecord[] = [];
     expect(findGhostDays(commits, sessions)).toEqual(["2026-02-01"]);
   });
 
+  it("also flags a day for a 'correlated' commit (low confidence)", () => {
+    const day = new Date("2026-02-01T12:00:00.000Z").getTime();
+    const commits = [fakeCommit({ ts: day, attributionSource: "correlated", attributionConfidence: "low" })];
+    expect(findGhostDays(commits, [])).toEqual(["2026-02-01"]);
+  });
+
   it("does not flag a day that also has a recorded session", () => {
     const day = new Date("2026-02-01T12:00:00.000Z").getTime();
-    const commits = [fakeCommit({ ts: day, isAiAttributed: true })];
+    const commits = [fakeCommit({ ts: day, attributionSource: "explicit", attributionConfidence: "high" })];
     const sessions = [fakeSession({ startedAt: day - 1000, endedAt: day + 1000 })];
     expect(findGhostDays(commits, sessions)).toEqual([]);
   });
 
-  it("ignores commits that aren't AI-attributed", () => {
+  it("ignores commits whose attribution source is 'unknown'", () => {
     const day = new Date("2026-02-01T12:00:00.000Z").getTime();
-    const commits = [fakeCommit({ ts: day, isAiAttributed: false })];
+    const commits = [fakeCommit({ ts: day, attributionSource: "unknown" })];
     expect(findGhostDays(commits, [])).toEqual([]);
   });
 });

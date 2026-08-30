@@ -5,18 +5,44 @@ import { groupBy, mean, sum } from "../utils/numbers.js";
 
 /** Consolidates: cc-burnout, cc-peak, cc-night-owl, cc-day-pattern, cc-shift,
  * cc-gap, cc-momentum. All read the same started_at/duration series and
- * differ only in how they slice it, so they're computed together here. */
+ * differ only in how they slice it, so they're computed together here.
+ *
+ * BUG #29: the `score` and `riskLevel` fields are named "burnout" but
+ * the calculation is a custom weighted heuristic. It is NOT a
+ * clinically validated burnout measurement, and the user-facing
+ * label risks creating false confidence. The `overworkScore` and
+ * `overworkRiskLevel` aliases make that honest. */
 export interface BurnoutReport {
-  score: number; // 0-100, higher = higher burnout risk
+  /** BUG #29 — internal name; the user-facing "burnout risk" label is
+   * misleading for an unvalidated heuristic. The legacy `score` field
+   * carries the same value. */
+  overworkScore: number;
+  score: number; // alias of overworkScore; kept for back-compat
   riskLevel: "low" | "moderate" | "high" | "severe";
-  factors: string[];
+  /** BUG #29 — also renamed. This is a workload signal, not a
+   * clinical burnout assessment. The legacy `factors` field carries
+   * the same value. */
+  overworkFactors: string[];
+  factors: string[]; // alias of overworkFactors
   peakHours: { hour: number; sessions: number }[];
-  bestWindow: { startHour: number; endHour: number } | null;
+  /** BUG #31 — renamed. This is the 3-hour window with the most
+   * activity, not a measure of productivity. The legacy `bestWindow`
+   * field carries the same value. */
+  highestActivityWindow: { startHour: number; endHour: number } | null;
+  bestWindow: { startHour: number; endHour: number } | null; // alias
   lateNightSessionRate: number;
   weekdayBreakdown: { day: string; hours: number }[];
   hourlyShift: number[]; // 24 buckets, hours of activity per hour-of-day
   gapHoursBetweenSessions: { median: number; min: number; max: number };
-  weeklyMomentum: { week: string; hours: number }[];
+  /**
+   * BUG #30 — the array is now a complete calendar series with zero
+   * fills for missing weeks. The legacy `weeklyMomentum` field is
+   * kept as an alias. `weeklyMomentumIncludesZeroFills` is true on
+   * the new field, so consumers can decide whether to count zeros.
+   */
+  weeklyHoursByIsoWeek: { week: string; hours: number }[];
+  weeklyMomentum: { week: string; hours: number }[]; // alias
+  weeklyMomentumIncludesZeroFills: boolean;
   momentumTrend: "accelerating" | "steady" | "declining";
 }
 
@@ -26,16 +52,21 @@ export function computeBurnoutReport(
 ): BurnoutReport {
   if (sessions.length === 0) {
     return {
+      overworkScore: 0,
       score: 0,
       riskLevel: "low",
+      overworkFactors: [],
       factors: [],
       peakHours: [],
+      highestActivityWindow: null,
       bestWindow: null,
       lateNightSessionRate: 0,
       weekdayBreakdown: [],
       hourlyShift: new Array(24).fill(0),
       gapHoursBetweenSessions: { median: 0, min: 0, max: 0 },
+      weeklyHoursByIsoWeek: [],
       weeklyMomentum: [],
+      weeklyMomentumIncludesZeroFills: true,
       momentumTrend: "steady",
     };
   }
@@ -76,10 +107,30 @@ export function computeBurnoutReport(
   };
 
   const byWeek = groupBy(sessions, (s) => isoWeekKey(s.startedAt));
-  const weeklyMomentum = [...byWeek.entries()]
-    .map(([week, bucket]) => ({ week, hours: sum(bucket.map((s) => s.durationMs)) / 3_600_000 }))
+
+  // BUG #30 — fill missing ISO weeks with 0 so the trend doesn't lie.
+  // The previous version only included weeks that had at least one
+  // session, so a user who took a week off looked like their workload
+  // had halved instead of "they had zero work".
+  const allWeeks = new Set<string>(byWeek.keys());
+  if (sessions.length > 0) {
+    const sortedTs = sessions.map((s) => s.startedAt).sort((a, b) => a - b);
+    const firstWeek = isoWeekKey(sortedTs[0]!);
+    const lastWeek = isoWeekKey(sortedTs[sortedTs.length - 1]!);
+    // Walk ISO weeks from first to last and add empty ones.
+    const startMs = Date.parse(firstWeek + "-1"); // Monday of first week
+    const endMs = Date.parse(lastWeek + "-1");
+    for (let t = startMs; t <= endMs; t += 7 * 24 * 60 * 60 * 1000) {
+      allWeeks.add(isoWeekKey(t));
+    }
+  }
+  const weeklyHoursByIsoWeek = [...allWeeks]
+    .map((week) => ({
+      week,
+      hours: sum((byWeek.get(week) ?? []).map((s) => s.durationMs)) / 3_600_000,
+    }))
     .sort((a, b) => (a.week < b.week ? -1 : 1));
-  const momentumTrend = classifyMomentum(weeklyMomentum.map((w) => w.hours));
+  const momentumTrend = classifyMomentum(weeklyHoursByIsoWeek.map((w) => w.hours));
 
   const dailyHours = new Map<string, number>();
   for (const s of sessions) {
@@ -88,23 +139,33 @@ export function computeBurnoutReport(
 
   const { score, factors } = scoreBurnout({
     dailyHours: [...dailyHours.values()],
-    weeklyHours: weeklyMomentum.map((w) => w.hours),
+    weeklyHours: weeklyHoursByIsoWeek.map((w) => w.hours),
     lateNightSessionRate,
     medianGapHours: gapHoursBetweenSessions.median,
     config,
   });
 
+  // BUG #31: renamed. The window is the 3-hour block with the most
+  // activity, which is a reasonable proxy for "when the user is most
+  // likely at the keyboard" — NOT a measure of productivity.
+  const highestActivityWindow = findBestWindow(hourlyShift);
+
   return {
+    overworkScore: score,
     score,
     riskLevel: riskLevelFor(score),
+    overworkFactors: factors,
     factors,
     peakHours,
-    bestWindow,
+    highestActivityWindow,
+    bestWindow: highestActivityWindow,
     lateNightSessionRate,
     weekdayBreakdown,
     hourlyShift,
     gapHoursBetweenSessions,
-    weeklyMomentum,
+    weeklyHoursByIsoWeek,
+    weeklyMomentum: weeklyHoursByIsoWeek,
+    weeklyMomentumIncludesZeroFills: true,
     momentumTrend,
   };
 }

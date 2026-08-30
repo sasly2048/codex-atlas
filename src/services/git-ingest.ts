@@ -1,11 +1,17 @@
 import type { Db } from "../db/database.js";
 import { GitCommitRepository, SessionRepository } from "../db/repositories.js";
 import { collectRepoCommits, correlateCommitsWithSessions } from "./git-service.js";
+import { canonicalizeRepoPath } from "./git-paths.js";
 import { logger } from "../core/logger.js";
 
 export interface GitIngestResult {
   reposScanned: number;
   commitsInserted: number;
+  /** BUG #18 — number of distinct canonical paths we collapsed.
+   *  Useful for surfacing the case where the user has `./repo` and
+   *  `/home/me/repo` separately in their config and we're treating
+   *  them as the same row set. */
+  reposAfterCanonicalization: number;
 }
 
 export interface GitIngestOptions {
@@ -27,17 +33,37 @@ export async function ingestGitActivity(
   const sinceDays = options.sinceDays ?? 365;
   const since = sinceDays > 0 ? new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000) : undefined;
 
+  // BUG #18: dedupe by canonical path so the same repo under
+  // `./repo` and `/home/me/repo` doesn't double-scan. We report the
+  // collapsed count back to the caller for observability.
+  const canonicalByPath = new Map<string, string>();
+  for (const p of repoPaths) {
+    const c = canonicalizeRepoPath(p);
+    if (c) canonicalByPath.set(c, p);
+  }
+
   let commitsInserted = 0;
-  for (const repoPath of repoPaths) {
+  for (const [canonical, original] of canonicalByPath.entries()) {
     try {
-      const commits = await collectRepoCommits({ repoPath, since });
-      const correlated = correlateCommitsWithSessions(commits, sessions);
-      commitRepo.insertMany(correlated);
+      const raw = await collectRepoCommits({ repoPath: original, since });
+      // BUG #2 / #20: re-evaluate attribution on every sync so a
+      // commit that had no matching session at first ingest gets
+      // upgraded later. The repository's UPSERT preserves explicit
+      // trailers across re-evaluation.
+      const correlated = correlateCommitsWithSessions(raw, sessions).map((c) => ({
+        ...c,
+        repo: canonical, // store under canonical path
+      }));
+      commitRepo.upsertMany(correlated);
       commitsInserted += correlated.length;
     } catch (err) {
-      logger.warn(`Failed to read git history for ${repoPath}: ${(err as Error).message}`);
+      logger.warn(`Failed to read git history for ${original}: ${(err as Error).message}`);
     }
   }
 
-  return { reposScanned: repoPaths.length, commitsInserted };
+  return {
+    reposScanned: repoPaths.length,
+    commitsInserted,
+    reposAfterCanonicalization: canonicalByPath.size,
+  };
 }

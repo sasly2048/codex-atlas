@@ -31,7 +31,7 @@ export function renderPrometheusExport(data: ReportData): string {
   metric("git_ai_attributed_commits_total", "Commits attributed to AI activity", "counter", data.gitActivity.aiAttributedCommits);
   metric("ghost_days_total", "Days with AI git activity but no recorded session", "counter", data.gitActivity.ghostDays.length);
 
-  metric("cost_usd", "Estimated illustrative API cost in USD for the period", "gauge", round(data.cost.actualCostUsd, 4));
+  metric("cost_usd", "Estimated illustrative API cost in USD for the period", "gauge", round(data.cost.estimatedCostUsd, 4));
   metric("cache_hit_ratio", "Prompt cache hit ratio", "gauge", round(data.cost.cacheHitRatio, 4));
 
   for (const [tool, count] of data.toolUsage.byTool.slice(0, 10)) {

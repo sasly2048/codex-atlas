@@ -1,7 +1,28 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Format an epoch ms as YYYY-MM-DD using UTC. Stable across machines
+ * but can show a different calendar day from a local user (a
+ * commit at 23:30 PST in California appears as "tomorrow" in UTC).
+ * Use this for: storage identity, database keys, ISO week math.
+ */
 export function dayKey(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10);
+}
+
+/**
+ * BUG #34 — local-timezone day key. The previous behavior used UTC
+ * for ghost-day detection, which mis-classified late-evening commits
+ * as the next calendar day. This variant uses the runtime's local
+ * timezone, which is what a user actually means by "today". Use this
+ * for: ghost-day classification, user-facing calendar math, "today's
+ * activity" queries. */
+export function dayKeyLocal(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 export function hourOfDay(ts: number): number {
