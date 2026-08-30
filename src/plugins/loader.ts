@@ -1,27 +1,30 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../core/logger.js";
-import { PLUGINS_DIR } from "../core/paths.js";
-import type { ToolkitPlugin } from "./types.js";
+import { CODEX_ATLAS_VERSION, PLUGINS_DIR } from "../core/paths.js";
+import { KNOWN_CAPABILITIES, type PluginCapability, type ToolkitPlugin } from "./types.js";
+
+export { logger as _loaderLoggerForTests };
 
 /** Resolves each configured plugin and skips — without crashing the whole
- * CLI — any that fail to load.
+ * CLI — any that fail to load or fail trust checks.
  *
- * Security note: `import()` runs whatever code lives at the resolved path
- * or named package, so a typo or hostile entry in `config.plugins.enabled`
- * would execute on every `codex-atlas menu` call. To keep the attack surface
- * small, only two forms of specifier are accepted:
+ * SECURITY MODEL (see the audit for the full rationale):
  *
- *   1. An absolute path that resolves to a regular file under the explicit
- *      plugin directory (`~/.codex-atlas/plugins/`).
- *   2. A bare specifier that does not contain path separators and that
- *      resolves to a package on the loader's normal search path
- *      (`node_modules`). This is what `import("foo")` already does; we
- *      don't try to re-vet npm packages, we just make sure we never
- *      silently resolve something that *looks* like a relative path.
- *
- * Anything else is rejected with a warning, so a stray `../malicious` or
- * an http URL can't reach `import()`. */
+ *  - #1 Trust boundary: every plugin declares a `PluginManifest` with
+ *    a version, a trust level, and a list of capabilities. Plugins
+ *    without a valid manifest are rejected.
+ *  - #2 Specifier shape: only bare package names or absolute paths
+ *    under PLUGINS_DIR are accepted. Everything else (relative
+ *    paths, http URLs, etc.) is rejected before `import()` is called.
+ *  - #3 Least privilege: capabilities are declared in the manifest and
+ *    granted to the plugin at runtime. The plugin must check
+ *    `ctx.capabilities` before performing privileged actions.
+ *  - Integrity: if a plugin's manifest declares a SHA-256 hash for its
+ *    own source, the loader rehashes the file and refuses to load on
+ *    mismatch. This is opt-in per plugin — experimental plugins can
+ *    skip it — but official / community plugins should set it. */
 export async function loadPlugins(specifiers: string[]): Promise<ToolkitPlugin[]> {
   const plugins: ToolkitPlugin[] = [];
 
@@ -33,11 +36,10 @@ export async function loadPlugins(specifiers: string[]): Promise<ToolkitPlugin[]
       continue;
     }
 
+    let resolvedPath: string | null = null;
     if (path.isAbsolute(specifier)) {
       // Belt-and-suspenders: confirm the resolved real path is actually
-      // under PLUGINS_DIR before we let `import()` see it. We also need
-      // the file to exist (realpathSync throws otherwise); a missing
-      // absolute path is rejected here, not by import() throwing later.
+      // under PLUGINS_DIR before we let `import()` see it.
       let real: string;
       try {
         real = fs.realpathSync(specifier);
@@ -49,7 +51,6 @@ export async function loadPlugins(specifiers: string[]): Promise<ToolkitPlugin[]
       try {
         realPluginsDir = fs.realpathSync(PLUGINS_DIR);
       } catch {
-        // PLUGINS_DIR doesn't exist yet — nothing under it could be valid.
         logger.warn(`Plugin "${specifier}" rejected: ${PLUGINS_DIR} does not exist.`);
         continue;
       }
@@ -59,19 +60,33 @@ export async function loadPlugins(specifiers: string[]): Promise<ToolkitPlugin[]
         );
         continue;
       }
+      resolvedPath = real;
     }
 
+    let mod: any;
     try {
-      const mod = await import(specifier);
-      const plugin = (mod.default ?? mod) as ToolkitPlugin;
-      if (!plugin || typeof plugin.run !== "function" || !plugin.id) {
-        logger.warn(`Plugin "${specifier}" does not export a valid ToolkitPlugin, skipping.`);
-        continue;
-      }
-      plugins.push(plugin);
+      mod = await import(specifier);
     } catch (err) {
       logger.warn(`Could not load plugin "${specifier}": ${(err as Error).message}`);
+      continue;
     }
+    const plugin = (mod.default ?? mod) as ToolkitPlugin;
+    if (!plugin || typeof plugin.run !== "function" || !plugin.id) {
+      logger.warn(`Plugin "${specifier}" does not export a valid ToolkitPlugin, skipping.`);
+      continue;
+    }
+    if (!plugin.manifest) {
+      logger.warn(
+        `Plugin "${specifier}" has no manifest; refusing to load. See SECURITY #1 in the audit.`
+      );
+      continue;
+    }
+    const validation = validateManifest(specifier, plugin, resolvedPath);
+    if (!validation.ok) {
+      logger.warn(`Plugin "${specifier}" failed trust check: ${validation.reason}`);
+      continue;
+    }
+    plugins.push(plugin);
   }
 
   return plugins;
@@ -80,11 +95,74 @@ export async function loadPlugins(specifiers: string[]): Promise<ToolkitPlugin[]
 function isAcceptableSpecifier(specifier: string): boolean {
   if (!specifier || specifier.includes("\0")) return false;
   if (path.isAbsolute(specifier)) return true;
-  // Bare package names: no path separators, no URL scheme, no leading dot
-  // or slash. `import("foo")` is the safe form; everything else we'd want
-  // to either reject or require an absolute path.
   if (specifier.includes("/") || specifier.includes("\\")) return false;
   if (specifier.startsWith(".")) return false;
   if (/^[a-z]+:/i.test(specifier)) return false; // http:, file:, etc.
   return true;
+}
+
+function validateManifest(
+  specifier: string,
+  plugin: ToolkitPlugin,
+  resolvedPath: string | null
+): { ok: true } | { ok: false; reason: string } {
+  const m = plugin.manifest;
+  if (m.id !== plugin.id) {
+    return { ok: false, reason: `manifest.id "${m.id}" doesn't match plugin.id "${plugin.id}"` };
+  }
+  if (!m.version || !semverLike(m.version)) {
+    return { ok: false, reason: `manifest.version "${m.version}" is not a valid semver` };
+  }
+  if (compareVersions(CODEX_ATLAS_VERSION, m.minimumAppVersion) < 0) {
+    return { ok: false, reason: `codex-atlas ${CODEX_ATLAS_VERSION} < required ${m.minimumAppVersion}` };
+  }
+  for (const cap of m.capabilities) {
+    if (!KNOWN_CAPABILITIES.has(cap as PluginCapability)) {
+      return { ok: false, reason: `unknown capability "${cap}"` };
+    }
+  }
+  if (m.integrity && resolvedPath) {
+    const actual = sha256File(resolvedPath);
+    if (actual !== m.integrity) {
+      return {
+        ok: false,
+        reason: `integrity hash mismatch (expected ${m.integrity.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`,
+      };
+    }
+  }
+  if (m.trust === "experimental") {
+    logger.warn(
+      `Plugin "${specifier}" is marked "experimental" trust; review source before enabling.`
+    );
+  }
+  return { ok: true };
+}
+
+// Exported for tests so they can exercise the validation rules
+// directly without going through dynamic import() (which is hard to
+// stub in vitest).
+export { validateManifest as _validateManifestForTests };
+
+function semverLike(v: string): boolean {
+  return /^\d+\.\d+\.\d+/.test(v);
+}
+
+/** Returns -1, 0, 1 for a vs b. Accepts "1.2.3" or "1.2.3-rc.1"; ignores
+ * pre-release / build metadata. */
+function compareVersions(a: string, b: string): number {
+  const pa = a.split("-")[0]!.split(".").map(Number);
+  const pb = b.split("-")[0]!.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da < db) return -1;
+    if (da > db) return 1;
+  }
+  return 0;
+}
+
+function sha256File(p: string): string {
+  const h = crypto.createHash("sha256");
+  h.update(fs.readFileSync(p));
+  return h.digest("hex");
 }

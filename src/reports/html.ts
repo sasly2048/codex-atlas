@@ -1,4 +1,5 @@
 import type { ReportData } from "./data.js";
+import { escapeHtml } from "./escape.js";
 
 /** Consolidates the HTML-output half of cc-daily-report / cc-weekly-report /
  * cc-monthly / cc-ai-heatmap. Self-contained: no external CSS/JS, safe to
@@ -46,7 +47,7 @@ export function renderHtmlReport(data: ReportData): string {
   <div class="stat"><div class="label">Hours</div><div class="value">${data.sessionStats.totalHours.toFixed(1)}</div></div>
   <div class="stat"><div class="label">Commits</div><div class="value">${data.gitActivity.totalCommits}</div></div>
   <div class="stat"><div class="label">Ghost days</div><div class="value">${data.gitActivity.ghostDays.length}</div></div>
-  <div class="stat"><div class="label">Burnout</div><div class="value risk-${data.burnout.riskLevel}">${data.burnout.riskLevel}</div></div>
+  <div class="stat"><div class="label">Burnout</div><div class="value risk-${escapeHtml(data.burnout.riskLevel)}">${escapeHtml(data.burnout.riskLevel)}</div></div>
 </div>
 
 <h2>Top Projects</h2>
@@ -66,8 +67,4 @@ export function renderHtmlReport(data: ReportData): string {
 </body>
 </html>
 `;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }

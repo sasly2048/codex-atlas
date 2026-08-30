@@ -6,6 +6,17 @@ import type { Db } from "../db/database.js";
 import { IngestStateRepository, SessionRepository, ToolCallRepository } from "../db/repositories.js";
 import { parseTranscript } from "./transcript-parser.js";
 import { logger } from "../core/logger.js";
+import type { ToolkitConfig } from "../core/config.js";
+
+/** Sensible defaults when no privacy block is supplied (e.g. legacy
+ * callers before the privacy field existed). */
+const DEFAULT_PRIVACY: ToolkitConfig["privacy"] = {
+  storeCommands: true,
+  storePreviews: true,
+  storeEmails: true,
+  redactEmails: false,
+  retentionDays: 0,
+};
 
 export interface IngestOptions {
   projectsDir: string;
@@ -20,6 +31,11 @@ export interface IngestOptions {
    * reported (but not deleted from the sessions table, because a
    * future resync might re-create them). BUG #4. */
   reconcileDeletions?: boolean;
+  /** BUG #39 — privacy controls. When `storeCommands` is false,
+   * command text is dropped from tool calls before persistence. Same
+   * for `storePreviews`. `redactEmails` masks user@host tokens in
+   * any persisted file paths. */
+  privacy?: ToolkitConfig["privacy"];
 }
 
 export interface IngestResult {
@@ -189,6 +205,27 @@ export async function ingestTranscripts(db: Db, options: IngestOptions): Promise
       return { outcome: "rejected", toolCalls: 0, malformed: 0, scanned: lines.length };
     }
     if (options.sourceLabel) parsed.session.sourceLabel = sourceLabel;
+
+    // BUG #39 — privacy controls. The `privacy` block in config.json
+    // lets the user opt out of storing commands, previews, or
+    // emails. We honor those flags by zeroing out the fields before
+    // they hit SQLite, so the persistence layer never sees them.
+    const privacy = options.privacy ?? DEFAULT_PRIVACY;
+    if (!privacy.storeCommands) {
+      for (const c of parsed.toolCalls) c.command = null;
+    }
+    if (!privacy.storePreviews) {
+      for (const c of parsed.toolCalls) c.inputPreview = null;
+    }
+    if (privacy.redactEmails) {
+      // Redact user@host tokens in any persisted file paths so
+      // analytics that summarize paths don't leak email-shaped strings.
+      for (const c of parsed.toolCalls) {
+        if (c.filePath && /@/.test(c.filePath)) {
+          c.filePath = c.filePath.replace(/(^|\/)([^/@]+)@[^/]+/g, "$1\u2026@redacted");
+        }
+      }
+    }
 
     sessions.upsert(parsed.session);
     sessions.deleteToolCalls(parsed.session.id);

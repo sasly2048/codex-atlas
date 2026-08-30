@@ -1,5 +1,7 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** All filesystem locations the toolkit touches, centralized so behavior is
  * consistent across Windows/macOS/Linux (os.homedir() handles the platform
@@ -36,6 +38,24 @@ const codexOverride = pickOverride(
 );
 export const CODEX_DIR = codexOverride ?? path.join(HOME_DIR, ".codex");
 export const CODEX_SESSIONS_DIR = path.join(CODEX_DIR, "sessions");
+
+/** Version of the running codex-atlas, read once at module load. Used
+ * for plugin-manifest compatibility checks (SECURITY #1). Falls back
+ * to "0.0.0" if the package.json can't be read for any reason
+ * (broken install, test env, etc.) — that still works for the
+ * common "any version >= any minimum" comparison. */
+function readVersion(): string {
+  try {
+    const here = fileURLToPath(import.meta.url);
+    // paths.ts lives in src/core/; package.json is at the repo root.
+    const pkgPath = path.resolve(path.dirname(here), "..", "..", "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { version?: unknown };
+    return typeof pkg.version === "string" ? pkg.version : "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+export const CODEX_ATLAS_VERSION = readVersion();
 
 export function toolkitPath(...segments: string[]): string {
   return path.join(TOOLKIT_DIR, ...segments);

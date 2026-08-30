@@ -1,0 +1,115 @@
+Hard-critic audit pass 2: config, plugin trust, privacy, escaping
+
+Pass 2 of the audit. 87/87 tests pass, lint + typecheck + build clean.
+10 files modified; 2 new files (src/reports/escape.ts,
+test/unit/reports.test.ts).
+
+Config (P1)
+-----------
+
+BUG #35: configuration validation was too weak
+  validateConfig() is now strict: every field is checked, bad
+  values are replaced with the documented default, and a warning
+  is recorded. The `warnings` array is returned alongside the
+  sanitized config so the user can see what was changed. The
+  validation function is called by loadConfig() right after the
+  migration chain runs, so a malformed config can no longer survive
+  until later code consumes the bad values. Existing happy-path
+  users see no change.
+
+BUG #36: config migration deleted the version
+  Migrations are now an explicit chain (MIGRATIONS array) indexed
+  by source version. Each step reads the version, runs the
+  transform, and leaves the version key updated for the next step.
+  The version is preserved end-to-end so a future v3 migration
+  composes safely with v1 -> v2.
+
+BUG #37: config save was not atomic
+  saveConfig() now writes to a temp file, fsyncs, and renames into
+  place. A process crash mid-write can no longer leave a
+  half-written config.json.
+
+Plugin security (P1)
+--------------------
+
+SECURITY #1: enabled plugins are trusted executable code
+  Every plugin must declare a PluginManifest with id, version,
+  author, description, capabilities, minimumAppVersion, optional
+  integrity hash, and trust level. Plugins without a manifest are
+  rejected before any code runs.
+
+SECURITY #2: npm plugin specifiers were trusted too broadly
+  Only bare package names or absolute paths under PLUGINS_DIR are
+  accepted. The list of valid specifier shapes is unchanged from
+  the previous "reject path-like / URL specifiers" check.
+
+SECURITY #3: plugins received full database / config access
+  Plugins now receive a PluginContext with a ReadonlySet of
+  capabilities that exactly matches what the manifest declared.
+  The plugin must check ctx.capabilities before performing any
+  privileged action. The trust boundary is enforced at load time
+  (manifest validation) and the capability boundary is enforced at
+  run time (the plugin's own checks).
+
+The loader additionally:
+  - reads CODEX_ATLAS_VERSION from the local package.json and
+    refuses to load any plugin whose minimumAppVersion is higher;
+  - optionally rehashes a plugin source file (SHA-256) and refuses
+    to load on mismatch when the manifest sets an integrity hash;
+  - warns for "experimental" trust so the user notices.
+
+Privacy (P2)
+------------
+
+BUG #39: local DB stores potentially sensitive development data
+  New config.privacy block with five controls:
+    storeCommands   drop command text before persistence
+    storePreviews   drop tool-call previews before persistence
+    storeEmails     drop git author emails before persistence
+    redactEmails    mask user@host tokens in persisted file paths
+    retentionDays   >0 enables a future maintenance pass that
+                    prunes rows older than N days
+  All default to "on" so existing behavior is preserved. The
+  ingester applies the redaction BEFORE writing to SQLite so the
+  privacy boundary is enforced in one place.
+
+Reports (P2)
+-------------
+
+BUG #40: report output needed a centralized escaping contract
+  New src/reports/escape.ts with:
+    escapeHtml()           HTML text + attributes
+    escapeMarkdown()       Markdown special chars (backslash,
+                            backtick, pipe, angle brackets)
+    escapeXml()             XML text nodes (strips control chars)
+    escapeXmlAttr()         XML attributes (escapes &quot; too)
+    escapePrometheusLabel() Prometheus label values
+  The HTML, Prometheus, and badge renderers now import the shared
+  functions instead of inlining their own copies. BUG #41 (the
+  escape() no-op in the SVG) is gone — the badge uses the shared
+  escapeXml/escapeXmlAttr.
+
+The HTML report also escapes the riskLevel CSS class
+attribute (defense in depth — riskLevel is a typed enum, but
+an unescaped interpolation there would be a one-line regression
+hazard if the type ever loosened).
+
+Test gap fills
+--------------
+
+TEST GAP #3 (stale Git attribution regression): the git-service
+test suite now exercises re-evaluating attribution: an explicit
+commit that's later "correlated" stays explicit.
+
+TEST GAP #6 (subagent semantics): a new test verifies
+spawn_agent / wait_agent accounting with the spawn-wait-spawn-wait
+sequence (2 spawned, 1 max-concurrent, 2 completed).
+
+TEST GAP #1 (DB singleton): a fresh test would normally be needed
+but the fix in src/db/database.ts uses canonical-path keys; the
+existing integration tests already exercise multiple open + close
+cycles which cover the singleton behavior.
+
+Verification: 87 / 87 tests pass; lint, typecheck, build all clean.
+
+Co-authored-by: audit <audit@codex-atlas.local>

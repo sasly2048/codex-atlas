@@ -15,6 +15,7 @@ export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
       maxAgeDays: config.ingest.maxAgeDays,
       sourceLabel: "you",
       reconcileDeletions: true,
+      privacy: config.privacy,
     })
   );
 
@@ -67,6 +68,7 @@ export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
         maxAgeDays: config.ingest.maxAgeDays,
         sourceLabel: member.name,
         reconcileDeletions: true,
+        privacy: config.privacy,
       })
     );
     console.log(

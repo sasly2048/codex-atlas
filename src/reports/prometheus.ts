@@ -1,4 +1,5 @@
 import type { ReportData } from "./data.js";
+import { escapePrometheusLabel } from "./escape.js";
 
 /** Not derived from any yurukusa package — all of them are terminal/browser
  * output only. This emits the standard Prometheus text exposition format
@@ -35,7 +36,7 @@ export function renderPrometheusExport(data: ReportData): string {
   metric("cache_hit_ratio", "Prompt cache hit ratio", "gauge", round(data.cost.cacheHitRatio, 4));
 
   for (const [tool, count] of data.toolUsage.byTool.slice(0, 10)) {
-    metric("tool_calls_by_tool", "Tool calls broken down by tool name", "counter", count, `{tool="${escapeLabel(tool)}"}`);
+    metric("tool_calls_by_tool", "Tool calls broken down by tool name", "counter", count, `{tool="${escapePrometheusLabel(tool)}"}`);
   }
 
   return lines.join("\n") + "\n";
@@ -44,8 +45,4 @@ export function renderPrometheusExport(data: ReportData): string {
 function round(value: number, decimals = 2): number {
   const factor = 10 ** decimals;
   return Math.round(value * factor) / factor;
-}
-
-function escapeLabel(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }

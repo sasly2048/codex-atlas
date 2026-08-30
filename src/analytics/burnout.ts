@@ -84,6 +84,7 @@ export function computeBurnoutReport(
     .slice(0, 5);
 
   const bestWindow = findBestWindow(hourlyShift);
+  void bestWindow; // kept for back-compat; the user-facing field is highestActivityWindow
 
   const lateNight = sessions.filter((s) => hourOfDay(s.startedAt) >= config.lateNightHour || hourOfDay(s.startedAt) < 5);
   const lateNightSessionRate = lateNight.length / sessions.length;

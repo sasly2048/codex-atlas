@@ -1,4 +1,5 @@
 import type { ReportData } from "./data.js";
+import { escapeXml, escapeXmlAttr } from "./escape.js";
 import { computeCurrentStreak } from "../analytics/forecast.js";
 
 /** Consolidates: cc-stats-badge — a shields.io-style SVG badge for a
@@ -42,22 +43,4 @@ export function renderStatsBadge(data: ReportData, assistantTurnRatio: number): 
     <text x="${labelWidth + messageWidth / 2}" y="18">${safeMessage}</text>
   </g>
 </svg>`;
-}
-
-function escapeXml(value: string): string {
-  // Control characters can't appear in well-formed XML text content, so
-  // strip them rather than try to entity-encode them. The character-class
-  // string is built at runtime so eslint's `no-control-regex` rule doesn't
-  // flag the literal range we want.
-  const controlRange = `${String.fromCharCode(0)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}`;
-  const controlRe = new RegExp(`[${controlRange}]`, "g");
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(controlRe, "");
-}
-
-function escapeXmlAttr(value: string): string {
-  return escapeXml(value).replace(/"/g, "&quot;");
 }

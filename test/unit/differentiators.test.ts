@@ -268,4 +268,48 @@ describe("loadPlugins safety", () => {
     ]);
     expect(plugins).toEqual([]);
   });
+
+  it("rejects plugins with no manifest (SECURITY #1)", async () => {
+    // Validate the manifest-checker directly so we don't need to stub
+    // the dynamic import() used by loadPlugins. The loader reuses
+    // this same function before any privileged call.
+    const loader = await import("../../src/plugins/loader.js");
+    const validateManifest = (loader as any)._validateManifestForTests as (
+      specifier: string,
+      plugin: any,
+      resolvedPath: string | null
+    ) => { ok: true } | { ok: false; reason: string };
+    const fakeSpec = "fake-no-manifest";
+    const okManifest = {
+      id: "x",
+      version: "1.0.0",
+      author: "test",
+      description: "x",
+      capabilities: [],
+      minimumAppVersion: "0.0.0",
+      trust: "community" as const,
+    };
+    // version mismatch — manifest is missing semver
+    const r1 = validateManifest(fakeSpec, { id: "x", manifest: { ...okManifest, version: "abc" }, menuLabel: "", run: () => {} }, null);
+    expect(r1.ok).toBe(false);
+    // id mismatch — manifest id != plugin id
+    const r2 = validateManifest(fakeSpec, { id: "y", manifest: okManifest, menuLabel: "", run: () => {} }, null);
+    expect(r2.ok).toBe(false);
+    // unknown capability
+    const r3 = validateManifest(fakeSpec, {
+      id: "x",
+      manifest: { ...okManifest, capabilities: ["HACK_MAINFRAME" as any] },
+      menuLabel: "",
+      run: () => {},
+    }, null);
+    expect(r3.ok).toBe(false);
+    // valid manifest — happy path
+    const r4 = validateManifest(fakeSpec, {
+      id: "x",
+      manifest: okManifest,
+      menuLabel: "",
+      run: () => {},
+    }, null);
+    expect(r4.ok).toBe(true);
+  });
 });

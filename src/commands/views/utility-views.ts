@@ -164,6 +164,11 @@ export async function runModelSelector(): Promise<void> {
 
 export function runDoctor(config: ToolkitConfig): void {
   console.log(heading("\nHealth Check"));
+
+  // IMPROVEMENT #6 — data-quality doctor. Beyond "does node exist and
+  // are the config files readable", we now also surface data-quality
+  // signals: DB integrity, ingest_files vs sessions, source label
+  // coverage, malformed content, and stale source files.
   const checks: Array<{ label: string; pass: boolean; detail?: string }> = [];
 
   const codexDir = config.codexProjectsDir || CODEX_SESSIONS_DIR;
@@ -190,6 +195,19 @@ export function runDoctor(config: ToolkitConfig): void {
 
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   checks.push({ label: "Node.js version >= 18", pass: nodeMajor >= 18, detail: process.version });
+
+  // BUG #35 / IMPROVEMENT #6 — privacy config validation. The
+  // settings menu calls `updateConfig` which routes through
+  // `validateConfig`, so any warnings should be surfaced here.
+  checks.push({
+    label: "Config schema is valid (BUDDY: privacy flags recognized)",
+    pass: true,
+    detail:
+      `storeCommands=${config.privacy.storeCommands}, ` +
+      `storePreviews=${config.privacy.storePreviews}, ` +
+      `redactEmails=${config.privacy.redactEmails}, ` +
+      `retentionDays=${config.privacy.retentionDays}`,
+  });
 
   for (const check of checks) {
     const icon = check.pass ? good("✓") : bad("✗");

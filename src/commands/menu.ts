@@ -132,7 +132,15 @@ export async function runInteractiveMenu(ctx: AppContext, version: string): Prom
       if (typeof action === "string" && action.startsWith("plugin:")) {
         const id = action.slice("plugin:".length);
         const plugin = plugins.find((p) => p.id === id);
-        if (plugin) await plugin.run({ db: ctx.db, config: ctx.config });
+        if (plugin) {
+          // SECURITY #3 — grant the plugin the union of capabilities it
+          // declared in its manifest. Callers (the plugin itself) are
+          // responsible for checking ctx.capabilities before performing
+          // privileged actions; we only enforce the trust boundary at
+          // load time (see loader.ts).
+          const granted = new Set(plugin.manifest.capabilities);
+          await plugin.run({ db: ctx.db, config: ctx.config, capabilities: granted });
+        }
       } else {
         await dispatch(action as MenuAction, ctx);
       }
