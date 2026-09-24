@@ -1,7 +1,7 @@
 import type { SessionRecord, ToolCallRecord } from "../types/domain.js";
 import { buildDailyRollups } from "./heatmap.js";
 import { groupBy, mean, ratio, stddev } from "../utils/numbers.js";
-import { dayKey } from "../utils/dates.js";
+import { dayKeyLocal as dayKey } from "../utils/dates.js";
 
 /** Not derived from any yurukusa package. Every existing screen reports raw
  * numbers and leaves spotting the unusual day/session to you; this flags it

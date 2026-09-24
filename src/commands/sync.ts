@@ -6,8 +6,26 @@ import { CODEX_SESSIONS_DIR } from "../core/paths.js";
 import { withSpinner } from "../ui/spinner.js";
 import { good, subtle, warn, bad } from "../ui/theme.js";
 
+/** Enforce privacy.retentionDays (BUG #41): delete rows older than the cutoff
+ * across the three time-stamped tables. Previously retentionDays was validated
+ * and warned about but never enforced -- a silent false promise of deletion. */
+function pruneOldData(db: Db, retentionDays: number): number {
+  if (retentionDays <= 0) return 0;
+  const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  let removed = 0;
+  removed += db.prepare(`DELETE FROM tool_calls WHERE ts < ?`).run(cutoff).changes;
+  removed += db.prepare(`DELETE FROM git_commits WHERE ts < ?`).run(cutoff).changes;
+  removed += db.prepare(`DELETE FROM sessions WHERE started_at < ?`).run(cutoff).changes;
+  return removed;
+}
+
 export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
   const projectsDir = config.codexProjectsDir || CODEX_SESSIONS_DIR;
+
+  const pruned = pruneOldData(db, config.privacy.retentionDays);
+  if (pruned > 0) {
+    console.log(subtle(`  Pruned ${pruned} row(s) older than ${config.privacy.retentionDays} days (retention policy).`));
+  }
 
   const ingestResult = await withSpinner("Scanning Codex session transcripts", () =>
     ingestTranscripts(db, {
@@ -88,7 +106,7 @@ export async function runSync(db: Db, config: ToolkitConfig): Promise<void> {
   }
 
   const gitResult = await withSpinner(`Reading git history for ${config.gitRepos.length} repo(s)`, () =>
-    ingestGitActivity(db, config.gitRepos, { sinceDays: config.gitMaxAgeDays })
+    ingestGitActivity(db, config.gitRepos, { sinceDays: config.gitMaxAgeDays, privacy: { storeEmails: config.privacy.storeEmails, redactEmails: config.privacy.redactEmails } })
   );
   console.log(good(`  ${gitResult.commitsInserted} commit(s) synced across ${gitResult.reposScanned} repo(s)`));
 }

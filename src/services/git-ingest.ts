@@ -19,6 +19,25 @@ export interface GitIngestOptions {
    * which is the meaningful window for ghost-day / productivity scoring.
    * Set to 0 to disable the cutoff and read the full git history. */
   sinceDays?: number;
+  /** Privacy controls (BUG #40): when storeEmails is false, git author
+   * emails are dropped before persistence; when redactEmails is true they
+   * are masked to `local@…tld`. Previously these config flags were inert. */
+  privacy?: { storeEmails: boolean; redactEmails: boolean };
+}
+
+/** Honor the storeEmails/redactEmails privacy flags at the persistence
+ * boundary. storeEmails=false wins over redactEmails (drop entirely). */
+function scrubEmail(
+  email: string | null,
+  privacy?: { storeEmails: boolean; redactEmails: boolean }
+): string | null {
+  if (!email || !privacy) return email;
+  if (!privacy.storeEmails) return null;
+  if (privacy.redactEmails) {
+    const at = email.indexOf("@");
+    return at > 0 ? `…${email.slice(at)}` : "…@redacted";
+  }
+  return email;
 }
 
 export async function ingestGitActivity(
@@ -53,6 +72,7 @@ export async function ingestGitActivity(
       const correlated = correlateCommitsWithSessions(raw, sessions).map((c) => ({
         ...c,
         repo: canonical, // store under canonical path
+        authorEmail: scrubEmail(c.authorEmail, options.privacy),
       }));
       commitRepo.upsertMany(correlated);
       commitsInserted += correlated.length;

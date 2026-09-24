@@ -1,5 +1,5 @@
 import type { DailyRollup, GitCommitRecord, SessionRecord } from "../types/domain.js";
-import { dayKey, daysAgo } from "../utils/dates.js";
+import { dayKeyLocal as dayKey, daysAgo } from "../utils/dates.js";
 
 /** Consolidates: cc-calendar, cc-ai-heatmap, cc-day-pattern (calendar view).
  * Produces one row per day for a GitHub-style contribution heatmap,

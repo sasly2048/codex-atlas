@@ -1,5 +1,5 @@
 import type { SessionRecord } from "../types/domain.js";
-import { dayKey, WEEKDAY_NAMES, dayOfWeek } from "../utils/dates.js";
+import { dayKeyLocal as dayKey, WEEKDAY_NAMES, dayOfWeek } from "../utils/dates.js";
 import { groupBy, mean, median, percentile, sum } from "../utils/numbers.js";
 
 /** Consolidates: cc-session-stats, @yurukusa/cc-session-stats (duplicate),

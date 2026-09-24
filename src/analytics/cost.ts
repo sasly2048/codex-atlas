@@ -1,5 +1,5 @@
 import type { SessionRecord } from "../types/domain.js";
-import { dayKey } from "../utils/dates.js";
+import { dayKeyLocal as dayKey } from "../utils/dates.js";
 import { sum } from "../utils/numbers.js";
 
 /** Consolidates: cc-save, cc-cache, cc-cost-forecast, cc-predict (cost half).

@@ -347,7 +347,7 @@ function validatePrivacy(raw: unknown, warnings: string[]): ToolkitConfig["priva
   if (!out.storePreviews) warnings.push("privacy.storePreviews=false: tool previews will not be persisted.");
   if (!out.storeEmails) warnings.push("privacy.storeEmails=false: git author emails will not be persisted.");
   if (out.redactEmails) warnings.push("privacy.redactEmails=true: stored git author emails will be masked (user@…tld).");
-  if (out.retentionDays > 0) warnings.push(`privacy.retentionDays=${out.retentionDays}: rows older than ${out.retentionDays} days will be pruned by a future maintenance pass.`);
+  if (out.retentionDays > 0) warnings.push(`privacy.retentionDays=${out.retentionDays}: rows older than ${out.retentionDays} days are pruned on each sync.`);
   return out;
 }
 

@@ -3,7 +3,7 @@ import type { ToolkitConfig } from "../core/config.js";
 import { SessionRepository } from "../db/repositories.js";
 import { computeCurrentStreak } from "../analytics/forecast.js";
 import { computeBurnoutReport } from "../analytics/burnout.js";
-import { dayKey } from "../utils/dates.js";
+import { dayKeyLocal as dayKey } from "../utils/dates.js";
 import { sum } from "../utils/numbers.js";
 
 /** Not derived from any yurukusa package. A single compact line meant to be

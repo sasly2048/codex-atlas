@@ -1,6 +1,6 @@
 import type { ToolkitConfig } from "../core/config.js";
 import type { SessionRecord } from "../types/domain.js";
-import { dayKey, hourOfDay, isoWeekKey, WEEKDAY_NAMES, dayOfWeek } from "../utils/dates.js";
+import { dayKeyLocal as dayKey, hourOfDay, isoWeekKey, WEEKDAY_NAMES, dayOfWeek } from "../utils/dates.js";
 import { groupBy, mean, sum } from "../utils/numbers.js";
 
 /** Consolidates: cc-burnout, cc-peak, cc-night-owl, cc-day-pattern, cc-shift,

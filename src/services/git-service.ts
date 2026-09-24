@@ -160,7 +160,10 @@ export function findGhostDays(commits: GitCommitRecord[], sessions: { startedAt:
   const sessionDays = new Set(sessions.map((s) => dayKeyLocal(s.startedAt)));
   const ghostDays = new Set<string>();
   for (const commit of commits) {
-    if (commit.attributionSource === "unknown") continue;
+    // Exclude both low/no-confidence sources: the ghost-day contract
+    // (git-activity.ts) and this function's docstring both say ghost days
+    // are explicit-or-correlated only, never "unknown"/"inferred".
+    if (commit.attributionSource === "unknown" || commit.attributionSource === "inferred") continue;
     const day = dayKeyLocal(commit.ts);
     if (!sessionDays.has(day)) ghostDays.add(day);
   }
