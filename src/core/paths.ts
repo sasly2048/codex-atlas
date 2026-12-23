@@ -11,7 +11,7 @@ export const HOME_DIR = os.homedir();
 function pickOverride(primary: string | undefined, legacy: string | undefined): string | undefined {
   if (primary) return path.resolve(primary);
   if (legacy) {
-    // eslint-disable-next-line no-console
+     
     console.warn(
       `warning: ${legacy} is using a deprecated env-var name; please use the CODEX_ATLAS_* prefix instead.`
     );

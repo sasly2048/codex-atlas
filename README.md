@@ -30,7 +30,7 @@ SQLite database, with nothing sent over a network.
 ![License](https://img.shields.io/badge/License-MIT-informational.svg)
 ![Made with Love](https://img.shields.io/badge/Made%20with-%E2%9D%A4-red)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-blue)
-![Node](https://img.shields.io/badge/Node-%E2%89%A518.17-339933?logo=node.js&logoColor=white)
+![Node](https://img.shields.io/badge/Node-%E2%89%A522-339933?logo=node.js&logoColor=white)
 ![Runtime](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
 </div>
@@ -160,13 +160,13 @@ A handful of capabilities that go beyond a straightforward stats dashboard:
 
 | Layer | Technology |
 |---|---|
-| **Language** | TypeScript (strict mode), ESM, Node.js ≥18.17 |
+| **Language** | TypeScript (strict mode), ESM, Node.js ≥22 |
 | **CLI** | Commander, Inquirer |
 | **Terminal UI** | Chalk, gradient-string, Boxen, cli-table3, Ora |
 | **Database** | SQLite via better-sqlite3 (WAL mode, typed repositories, append-only migrations) |
 | **Git integration** | simple-git (`git log --numstat` parsing, AI-attribution heuristics) |
 | **Testing** | Vitest (unit + integration + CLI-process tests) |
-| **CI** | GitHub Actions — ubuntu/macOS/Windows × Node 18/20 matrix |
+| **CI** | GitHub Actions — ubuntu/macOS/Windows × Node 22/24 matrix |
 
 ## Getting started
 
@@ -189,7 +189,7 @@ codex-atlas export --format prometheus        # metrics for an existing Grafana/
 ### From source
 
 ```bash
-git clone https://github.com/sasly2048/cli-unified.git codex-atlas
+git clone https://github.com/sasly2048/codex-atlas.git codex-atlas
 cd codex-atlas
 npm install
 
