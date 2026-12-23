@@ -28,14 +28,14 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18.17"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx src/cli.ts",
     "start": "node bin/codex-atlas.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src test --ext .ts",
+    "lint": "eslint src test",
     "test": "vitest run",
     "test:watch": "vitest",
     "prepublishOnly": "npm run build"
@@ -50,18 +50,18 @@
     "gradient-string": "^3.0.0",
     "inquirer": "^12.4.2",
     "ora": "^8.2.0",
-    "simple-git": "^3.27.0"
+    "simple-git": "^4.3.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
     "@types/gradient-string": "^1.1.6",
     "@types/node": "^22.13.4",
-    "@typescript-eslint/eslint-plugin": "^8.24.1",
-    "@typescript-eslint/parser": "^8.24.1",
-    "eslint": "^8.57.1",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "eslint": "^10.17.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.5"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",
